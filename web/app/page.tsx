@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Background, Icon, ThemeToggle } from "./ui";
+import { DEFAULT_TEXTS, type SiteTexts } from "@/lib/config";
 
 type Platform = "tiktok" | "facebook" | "youtube";
 type FormatKey = "4k" | "4k_noaudio" | "2k" | "mp3";
@@ -28,6 +29,7 @@ const FORMAT_DESC: Record<FormatKey, string> = {
 
 interface PublicConfig {
   backendUrl: string;
+  texts?: SiteTexts;
   notice: string;
   maintenance: boolean;
   platforms: Record<string, { enabled: boolean }>;
@@ -42,6 +44,7 @@ interface Info {
   maxHeight: number;
   hasAudio: boolean;
   tooLong: boolean;
+  viaFallback?: boolean;
   options: { key: FormatKey; label: string }[];
 }
 
@@ -53,8 +56,10 @@ interface Job {
   speed: string;
   eta: string;
   error: string;
+  note?: string;
   filename: string;
   filesize: number;
+  downloaded?: number;
 }
 
 function detect(url: string): Platform | null {
@@ -98,14 +103,27 @@ export default function Home() {
   const [prepPct, setPrepPct] = useState<number | null>(null);
   const [doneMsg, setDoneMsg] = useState("");
   const [noBackend, setNoBackend] = useState(false);
+  const [waking, setWaking] = useState(false);
   const pollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
-    fetch("/api/public-config").then((r) => r.json()).then(setCfg).catch(() => setError("Không tải được cấu hình."));
+    fetch("/api/public-config")
+      .then((r) => r.json())
+      .then((c: PublicConfig) => {
+        setCfg(c);
+        // Đánh thức máy chủ tải ngay khi mở trang (gói miễn phí Render ngủ sau 15 phút).
+        if (c.backendUrl) fetch(c.backendUrl + "/api/health", { cache: "no-store" }).catch(() => {});
+      })
+      .catch(() => setError("Không tải được cấu hình."));
     return () => { if (pollRef.current) clearTimeout(pollRef.current); };
   }, []);
 
   const api = cfg?.backendUrl || "";
+  const tx: SiteTexts = { ...DEFAULT_TEXTS, ...(cfg?.texts || {}) };
+
+  useEffect(() => {
+    document.title = [tx.title, tx.by].filter(Boolean).join(" ");
+  }, [tx.title, tx.by]);
 
   const reset = () => {
     setNoBackend(false); setInfo(null); setJob(null); setJobFmt(null); setSavedFile(null); setPrepPct(null); setError(""); setDoneMsg("");
@@ -122,12 +140,36 @@ export default function Home() {
     try { onUrlChange(await navigator.clipboard.readText()); } catch { setError("Trình duyệt không cho đọc clipboard, hãy dán thủ công."); }
   };
 
+  /** Chờ máy chủ tải thức dậy (tối đa ~2 phút). */
+  const wakeBackend = async () => {
+    const until = Date.now() + 120_000;
+    while (Date.now() < until) {
+      try {
+        const r = await fetch(api + "/api/health", { cache: "no-store" });
+        if (r.ok) return true;
+      } catch {}
+      await new Promise((res) => setTimeout(res, 4000));
+    }
+    return false;
+  };
+
   const post = async (path: string, body: unknown) => {
-    let r: Response;
+    const send = () => fetch(api + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    let r: Response | null = null;
     try {
-      r = await fetch(api + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-    } catch {
-      throw new Error("Không kết nối được máy chủ tải. Máy chủ có thể đang khởi động (khoảng 1 phút), bạn thử lại sau nhé.");
+      r = await send();
+    } catch {}
+    if (!r || [502, 503, 504].includes(r.status)) {
+      // Máy chủ đang ngủ hoặc đang khởi động lại: tự đánh thức rồi thử lại, người dùng không phải bấm lại.
+      setWaking(true);
+      const ok = await wakeBackend();
+      setWaking(false);
+      if (!ok) throw new Error("Máy chủ tải chưa phản hồi. Có thể máy chủ đang được cập nhật, bạn thử lại sau ít phút nhé.");
+      try {
+        r = await send();
+      } catch {
+        throw new Error("Không kết nối được máy chủ tải. Bạn thử lại sau ít phút nhé.");
+      }
     }
     const data = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(data.error || data.detail || `Lỗi máy chủ (${r.status})`);
@@ -242,7 +284,9 @@ export default function Home() {
 
   let statusText = "";
   if (job) {
-    if (job.status === "queued") statusText = "Đang chờ đến lượt...";
+    if (job.note) statusText = job.note;
+    else if (job.status === "queued") statusText = "Đang chờ đến lượt...";
+    else if (job.status === "downloading" && !job.progress && job.downloaded) statusText = `Đang tải nhanh: ${fmtSize(job.downloaded)}${job.speed ? " · " + job.speed : ""}`;
     else if (job.status === "downloading") statusText = `Đang tải${job.phase ? " (luồng " + (job.phase + 1) + ")" : ""}: ${job.progress}% ${job.speed && job.speed !== "NA" ? "· " + job.speed : ""}${job.eta && job.eta !== "NA" ? " · còn " + job.eta : ""}`;
     else if (job.status === "processing") statusText = jobFmt === "mp3" ? "Đang chuyển sang MP3..." : "Đang ghép hình và tiếng...";
     else if (job.status === "done") statusText = `Hoàn tất: ${job.filename} (${fmtSize(job.filesize)})`;
@@ -263,9 +307,9 @@ export default function Home() {
 
         <header className="hero">
           <div className="appicon"><Icon.download /></div>
-          <h1>Tải Video Đa Nền Tảng <span className="by">By DucAnhIT</span></h1>
-          <p className="sub">TikTok · Facebook · YouTube. Chất lượng cao nhất: MP4 4K, 2K, MP3.</p>
-          <span className="badge">Không Quảng Cáo</span>
+          <h1>{tx.title}{tx.by && <> <span className="by">{tx.by}</span></>}</h1>
+          {tx.tagline && <p className="sub">{tx.tagline}</p>}
+          {tx.badge && <span className="badge">{tx.badge}</span>}
         </header>
 
         {cfg?.notice && <div className="alert warn" style={{ marginTop: 0, marginBottom: 16 }}><Icon.alert /><div>{cfg.notice}</div></div>}
@@ -290,7 +334,7 @@ export default function Home() {
               : <button className="paste" onClick={paste}>Dán</button>}
           </div>
           <button className="btn full" onClick={getInfo} disabled={loading || busy || cfg?.maintenance || !enabled(platform)}>
-            {loading ? <><span className="spin" /> Đang lấy thông tin...</> : <><Icon.download /> Tải video</>}
+            {waking ? <><span className="spin" /> Đang khởi động máy chủ tải (tối đa 1 phút)...</> : loading ? <><span className="spin" /> Đang lấy thông tin (có thể mất tới 1 phút)...</> : <><Icon.download /> Tải video</>}
           </button>
           {noBackend && (
             <div className="alert warn">
@@ -360,7 +404,7 @@ export default function Home() {
           </section>
         )}
 
-        <p className="foot">Chỉ tải nội dung bạn có quyền sử dụng.<br />File được xoá khỏi máy chủ sau 30 phút.</p>
+        {tx.footer && <p className="foot" style={{ whiteSpace: "pre-line" }}>{tx.footer}</p>}
       </main>
     </>
   );

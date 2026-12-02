@@ -58,6 +58,47 @@ Cách khác: đặt biến `BACKEND_URL` trên Vercel thì không cần nhập t
 
 Mật khẩu chỉ lưu dạng băm (scrypt), không lưu dạng chữ. Có thể đặt sẵn bằng biến `ADMIN_PASSWORD_HASH` trên Vercel.
 
+## Tốc độ
+
+- **Tải nhiều luồng**: máy chủ dùng aria2c mở 8 kết nối song song (chỉnh ở admin > Nâng cao > Tốc độ). Nếu tải nhiều luồng lỗi giữa chừng, tự thử lại bằng tải thường.
+- **Dùng lại kết quả**: cùng một link và định dạng tải trong 25 phút thì trả file ngay; thông tin video được nhớ 10 phút.
+- Khi đi qua WARP (proxy SOCKS), aria2c không dùng được nên tải thường.
+
+Giới hạn của gói Render miễn phí: CPU rất yếu (0,1 CPU), 512MB RAM, ngủ sau 15 phút, lưu trữ tạm.
+Tải 4K có thể chậm và đôi khi hết RAM. Muốn nhanh và ổn định hơn:
+- Render **Starter** (khoảng 7 USD/tháng): không ngủ, CPU mạnh hơn ~5 lần.
+- **VPS** 2 CPU / 4GB RAM (khoảng 4–6 USD/tháng, vd Hetzner, Vultr): nhanh và ổn định nhất cho 4K, chạy Dockerfile này y nguyên.
+
+## Máy chủ tải ngủ (Render miễn phí)
+
+Gói miễn phí của Render ngủ sau 15 phút không dùng. Trang web đã tự xử lý: khi mở trang nó đánh thức máy chủ,
+và nếu máy chủ còn ngủ thì nút hiện "Đang khởi động máy chủ tải..." rồi tự thử lại, người dùng không phải bấm lại.
+
+Để máy chủ luôn thức (không phải chờ), bật 1 trong 2 cách:
+- **GitHub Actions** (có sẵn trong repo, `.github/workflows/keepalive.yml`): vào repo GitHub > Settings > Secrets and variables > Actions > tab **Variables** > New repository variable, tên `BACKEND_URL`, giá trị là địa chỉ máy chủ tải. Mỗi 10 phút GitHub sẽ gọi máy chủ một lần.
+- **UptimeRobot** hoặc **cron-job.org** (miễn phí): tạo một monitor gọi `https://<may-chu>.onrender.com/api/health` mỗi 5–10 phút.
+
+Gói miễn phí có 750 giờ/tháng, đủ chạy 1 máy chủ suốt tháng.
+
+## Vượt chặn tự động (không cần cookies)
+
+YouTube hay chặn IP của máy chủ thuê (Render, VPS) với lỗi "Sign in to confirm you're not a bot".
+Máy chủ tải tự xử lý, người dùng không phải làm gì:
+
+1. **Đổi kiểu kết nối YouTube**: tự thử lần lượt nhiều "player client" (tv, web_safari, android_vr, mweb...).
+2. **Cloudflare WARP**: máy chủ tải tự tạo một kết nối WARP miễn phí (đổi sang IP của Cloudflare) và dùng làm đường dự phòng.
+3. **PO Token tự động**: chạy sẵn bộ tạo PO Token (bgutil), yt-dlp tự lấy token để YouTube tin là trình duyệt thật.
+4. **Nhớ cách chạy được**: lần sau thử cách đó trước nên nhanh hơn.
+5. **Máy chủ dự phòng cobalt** (không bắt buộc): nếu mọi cách đều thất bại, tải qua cobalt. Điền địa chỉ trong admin, mục Vượt chặn.
+6. **Cookies** (tắt mặc định): chỉ là phương án cuối cùng, phải bật trong admin, và chỉ dùng cookies của tài khoản phụ.
+
+Tất cả có sẵn trong Dockerfile. Chỉ cần deploy lại máy chủ tải trên Render (Manual Deploy > Deploy latest commit, hoặc Clear build cache & deploy).
+Vào admin, bấm **Chẩn đoán lỗi**: hai dòng "Cloudflare WARP" và "Bộ tạo PO Token YouTube" phải có dấu ✓.
+
+Lưu ý: không cách nào bảo đảm 100%, vì YouTube liên tục thay đổi. Nếu IP của Render vẫn bị chặn nặng,
+chạy máy chủ tải trên VPS hoặc máy ở nhà (IP dân dụng ít bị chặn hơn), hoặc đặt proxy dân dụng trong admin.
+Gói miễn phí Render (512MB RAM) chạy được nhưng hơi chật khi tải 4K; gói Starter ổn định hơn.
+
 ## Khi không tải được nữa
 
 Vào admin, mục **Kiểm tra**: dán link đang lỗi vào ô "Link để thử", bấm **Chẩn đoán lỗi**.
@@ -68,7 +109,7 @@ Các cách sửa thường gặp:
 
 1. Bấm **Cập nhật yt-dlp** (bản mới thường đã sửa lỗi khi nền tảng đổi script).
 2. Chưa được thì đổi **Kênh cập nhật** sang `nightly`, lưu, rồi bấm **Cập nhật yt-dlp** lần nữa.
-3. YouTube báo "Sign in to confirm you're not a bot": dán **cookies** YouTube (xuất bằng tiện ích trình duyệt "Get cookies.txt LOCALLY" từ một tài khoản phụ), hoặc đặt **Proxy**.
+3. YouTube báo "Sign in to confirm you're not a bot": xem mục Vượt chặn tự động ở trên. Cookies chỉ là cách cuối: cài [Get cookies.txt LOCALLY](https://chromewebstore.google.com/detail/get-cookiestxt-locally/cclelndahbckbenkjhflpdbgdldlbecc), đăng nhập tài khoản phụ, Copy, dán vào admin và bật "Cho phép dùng cookies".
 4. Video Facebook riêng tư/nhóm: dán cookies Facebook.
 5. Tham số nâng cao: ô **Tham số yt-dlp** (mỗi dòng một phần), vd
    ```

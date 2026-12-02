@@ -18,11 +18,13 @@ import uuid
 from dataclasses import dataclass, field
 from urllib.parse import urlparse
 
+from . import bypass
 from .config import store
 
 MAX_PARALLEL_JOBS = int(os.getenv("MAX_PARALLEL_JOBS", "2"))
 JOB_TTL_SECONDS = int(os.getenv("JOB_TTL_SECONDS", str(30 * 60)))
 JOB_TIMEOUT_SECONDS = int(os.getenv("JOB_TIMEOUT_SECONDS", str(60 * 60)))
+INFO_BUDGET_SECONDS = int(os.getenv("INFO_BUDGET_SECONDS", "100"))
 
 PLATFORM_HOSTS = {
     "youtube": ("youtube.com", "youtu.be", "youtube-nocookie.com"),
@@ -65,11 +67,11 @@ def validate(url: str, platform: str) -> str:
     return detected
 
 
-def _base_args(platform: str, workdir: str) -> list[str]:
+def _base_args(platform: str, workdir: str, strategy: "bypass.Strategy | None" = None) -> list[str]:
     cfg = store.get()
     pcfg = cfg["platforms"].get(platform, {})
     args = [sys.executable, "-m", "yt_dlp", "--no-playlist", "--no-warnings", "--ignore-config"]
-    proxy = pcfg.get("proxy") or cfg.get("proxy")
+    proxy = strategy.proxy if strategy else (pcfg.get("proxy") or cfg.get("proxy"))
     if proxy:
         args += ["--proxy", proxy]
     if cfg.get("userAgent"):
@@ -87,13 +89,15 @@ def _base_args(platform: str, workdir: str) -> list[str]:
         args += ["--impersonate", impersonate]
     if platform == "youtube":
         yt = []
-        if pcfg.get("playerClient"):
-            yt.append("player_client=" + pcfg["playerClient"].replace(" ", ""))
+        client = strategy.client if strategy else (pcfg.get("playerClient") or "").replace(" ", "")
+        if client:
+            yt.append("player_client=" + client)
         if pcfg.get("poToken"):
             yt.append("po_token=" + pcfg["poToken"].strip())
         if yt:
             args += ["--extractor-args", "youtube:" + ";".join(yt)]
-    cookies = (pcfg.get("cookies") or "").strip()
+    use_cookies = strategy.cookies if strategy else cfg.get("useCookies", False)
+    cookies = (pcfg.get("cookies") or "").strip() if use_cookies else ""
     if cookies:
         path = os.path.join(workdir, "cookies.txt")
         with open(path, "w", encoding="utf-8") as f:
@@ -111,7 +115,7 @@ ERROR_HINTS = [
     (("unable to connect to proxy", "tunnel connection failed", "proxyerror", "proxy error"), "Máy chủ không kết nối được qua proxy, hoặc mạng ra ngoài bị chặn.",
      "Kiểm tra lại Proxy (đúng địa chỉ, tài khoản, còn hạn), hoặc xoá Proxy để chạy trực tiếp."),
     (("sign in to confirm", "not a bot"), "YouTube chặn IP máy chủ, nghi là bot.",
-     "Dán cookies YouTube (tài khoản phụ) trong mục YouTube, hoặc đặt Proxy dân dụng, hoặc thử Player client = tv,web_safari."),
+     "Hệ thống đã tự thử các cách vượt chặn nhưng chưa được. Kiểm tra WARP và bộ tạo PO Token đang chạy (Chẩn đoán lỗi), bấm Cập nhật yt-dlp, hoặc điền máy chủ dự phòng cobalt. Cookies chỉ là cách cuối, dùng tài khoản phụ."),
     (("po token", "po_token", "gvs"), "YouTube yêu cầu PO Token.",
      "Bấm Cập nhật yt-dlp (kênh nightly), hoặc dán PO Token / cookies trong mục YouTube."),
     (("signature", "nsig", "n challenge", "javascript runtime", "js runtime", "deno"), "Không giải được mã chữ ký YouTube (YouTube vừa đổi script).",
@@ -148,23 +152,68 @@ def _clean_error(stderr: str) -> str:
     msg = (lines[-1] if lines else "Lỗi không xác định").replace("ERROR: ", "")
     hint = diagnose_error(stderr)
     if hint["reason"] != "Lỗi chưa phân loại.":
-        return f"{hint['reason']} Admin có thể vào trang quản trị > Chẩn đoán lỗi để sửa."
+        return f"{hint['reason']} Vui lòng thử lại sau ít phút."
     return msg[:400]
+
+
+def _try_info(url: str, platform: str, deadline: float) -> tuple[dict | None, str, list[dict]]:
+    """Thử lần lượt các cách kết nối. Trả về (dữ liệu, lỗi cuối, nhật ký các lần thử)."""
+    cfg = store.get()
+    tried: list[dict] = []
+    last_err = ""
+    for s in bypass.strategies(platform, cfg):
+        if time.time() > deadline:
+            break
+        workdir = tempfile.mkdtemp(prefix="info-")
+        try:
+            cmd = _base_args(platform, workdir, s) + ["-J", url]
+            left = max(10, min(60, deadline - time.time()))
+            res = subprocess.run(cmd, capture_output=True, text=True, timeout=left, cwd=workdir)
+            if res.returncode == 0:
+                bypass.remember(platform, url, s)
+                tried.append({"strategy": s.label, "ok": True})
+                return json.loads(res.stdout), "", tried
+            last_err = res.stderr
+            tried.append({"strategy": s.label, "ok": False, **diagnose_error(res.stderr)})
+            if not bypass.retryable(res.stderr):
+                break
+        except subprocess.TimeoutExpired:
+            last_err = "ERROR: timed out"
+            tried.append({"strategy": s.label, "ok": False, "reason": "Quá thời gian", "fix": ""})
+        finally:
+            shutil.rmtree(workdir, ignore_errors=True)
+    return None, last_err, tried
+
+
+_info_cache: dict[str, tuple[float, dict]] = {}
+INFO_CACHE_SECONDS = 10 * 60
 
 
 def get_info(url: str, platform: str) -> dict:
     platform = validate(url, platform)
-    workdir = tempfile.mkdtemp(prefix="info-")
-    try:
-        cmd = _base_args(platform, workdir) + ["-J", url]
-        res = subprocess.run(cmd, capture_output=True, text=True, timeout=120, cwd=workdir)
-        if res.returncode != 0:
-            raise UserError(_clean_error(res.stderr))
-        data = json.loads(res.stdout)
-    except subprocess.TimeoutExpired:
-        raise UserError("Lấy thông tin video quá lâu, vui lòng thử lại.")
-    finally:
-        shutil.rmtree(workdir, ignore_errors=True)
+    url = url.strip()
+    hit = _info_cache.get(url)
+    if hit and time.time() - hit[0] < INFO_CACHE_SECONDS:
+        return hit[1]
+    result = _get_info(url, platform)
+    _info_cache[url] = (time.time(), result)
+    if len(_info_cache) > 300:
+        _info_cache.pop(next(iter(_info_cache)))
+    return result
+
+
+def _get_info(url: str, platform: str) -> dict:
+    cfg = store.get()
+    data, err, _ = _try_info(url, platform, time.time() + INFO_BUDGET_SECONDS)
+    if data is None:
+        if bypass.cobalt_enabled(cfg) and bypass.retryable(err):
+            # Dự phòng: tải qua cobalt, chỉ lấy tiêu đề/ảnh bìa bằng oEmbed.
+            bypass.mark_cobalt(url)
+            meta = bypass.oembed_info(url, platform)
+            data = {"title": meta.get("title") or f"Video {platform.capitalize()}", "uploader": meta.get("uploader"),
+                    "thumbnail": meta.get("thumbnail"), "formats": [], "viaFallback": True}
+        else:
+            raise UserError(_clean_error(err))
 
     formats = data.get("formats") or []
     heights = [f.get("height") or 0 for f in formats if (f.get("vcodec") or "none") != "none"]
@@ -182,6 +231,7 @@ def get_info(url: str, platform: str) -> dict:
         "maxHeight": max_h,
         "hasAudio": has_audio,
         "tooLong": bool(duration and duration > cfg.get("maxDurationSeconds", 10**9)),
+        "viaFallback": bool(data.get("viaFallback")),
         "options": [
             {"key": k, "label": cfg["formats"][k].get("label", k)} for k in FORMAT_KEYS if k in cfg["formats"]
         ],
@@ -201,9 +251,11 @@ class Job:
     speed: str = ""
     eta: str = ""
     error: str = ""
+    note: str = ""
     filepath: str = ""
     filename: str = ""
     filesize: int = 0
+    downloaded: int = 0
     created: float = field(default_factory=time.time)
 
     def public(self) -> dict:
@@ -215,8 +267,10 @@ class Job:
             "speed": self.speed,
             "eta": self.eta,
             "error": self.error,
+            "note": self.note,
             "filename": self.filename,
             "filesize": self.filesize,
+            "downloaded": self.downloaded,
         }
 
 
@@ -230,7 +284,17 @@ def create_job(url: str, platform: str, fmt: str) -> Job:
     platform = validate(url, platform)
     if fmt not in FORMAT_KEYS:
         raise UserError("Định dạng không hợp lệ.")
-    job = Job(id=uuid.uuid4().hex, url=url.strip(), platform=platform, fmt=fmt, workdir=tempfile.mkdtemp(prefix="job-"))
+    url = url.strip()
+    with _jobs_lock:
+        # Dùng lại: cùng link + định dạng đang tải thì theo dõi chung; đã tải xong thì trả file ngay.
+        for j in _jobs.values():
+            if j.url != url or j.fmt != fmt or j.status == "error":
+                continue
+            if j.status != "done":
+                return j
+            if os.path.exists(j.filepath) and time.time() - j.created < JOB_TTL_SECONDS - 300:
+                return j
+    job = Job(id=uuid.uuid4().hex, url=url, platform=platform, fmt=fmt, workdir=tempfile.mkdtemp(prefix="job-"))
     with _jobs_lock:
         _jobs[job.id] = job
     threading.Thread(target=_run, args=(job,), daemon=True).start()
@@ -252,10 +316,88 @@ def _run(job: Job) -> None:
 
 def _download(job: Job) -> None:
     cfg = store.get()
-    fcfg = cfg["formats"][job.fmt]
     out_dir = os.path.join(job.workdir, "out")
     os.makedirs(out_dir, exist_ok=True)
-    cmd = _base_args(job.platform, job.workdir)
+    job.status = "downloading"
+
+    last_err = ""
+    if not bypass.needs_cobalt(job.url):
+        first = bypass.strategy_for(job.url)
+        plan = bypass.strategies(job.platform, cfg)
+        if first:
+            plan = [first] + [s for s in plan if s.key != first.key]
+        for i, s in enumerate(plan):
+            if i:
+                job.note = f"Đang thử cách khác ({i + 1}/{len(plan)})..."
+            shutil.rmtree(out_dir, ignore_errors=True)
+            os.makedirs(out_dir, exist_ok=True)
+            job.progress, job.phase = 0, 0
+            fast = _fast_ok(cfg, s)
+            ok, last_err = _run_ytdlp(job, cfg, out_dir, s, fast)
+            if not ok and fast and not job.error and (job.downloaded > 0 or "aria2" in last_err.lower()):
+                # Tải nhiều luồng bị lỗi giữa chừng: thử lại cùng cách bằng tải thường.
+                job.note = "Đang thử lại bằng chế độ tải thường..."
+                shutil.rmtree(out_dir, ignore_errors=True)
+                os.makedirs(out_dir, exist_ok=True)
+                job.progress, job.phase, job.downloaded = 0, 0, 0
+                ok, last_err = _run_ytdlp(job, cfg, out_dir, s, False)
+            if ok:
+                bypass.remember(job.platform, job.url, s)
+                job.note = ""
+                return _finish(job, out_dir)
+            if job.error or not bypass.retryable(last_err):
+                break
+
+    if bypass.cobalt_enabled(cfg) and not job.error and (not last_err or bypass.retryable(last_err)):
+        job.note = "Đang tải qua máy chủ dự phòng..."
+        job.status = "downloading"
+        shutil.rmtree(out_dir, ignore_errors=True)
+        os.makedirs(out_dir, exist_ok=True)
+
+        def prog(pct: float, speed: str) -> None:
+            job.progress, job.speed = pct, speed
+
+        try:
+            bypass.cobalt_download(job.url, job.fmt, cfg, out_dir, prog)
+            job.note = ""
+            return _finish(job, out_dir)
+        except Exception as e:  # noqa: BLE001
+            last_err = last_err or f"ERROR: {e}"
+
+    job.status = "error"
+    job.error = job.error or _clean_error(last_err)
+
+
+ARIA2 = shutil.which("aria2c")
+
+
+def _fast_ok(cfg: dict, strategy: "bypass.Strategy") -> bool:
+    """aria2c tải nhiều kết nối song song, nhưng không đi qua được proxy SOCKS (vd WARP)."""
+    return bool(ARIA2 and cfg.get("fastDownload", True) and not (strategy.proxy or "").startswith("socks"))
+
+
+def _dir_size(path: str) -> int:
+    total = 0
+    for root, _, files in os.walk(path):
+        for f in files:
+            try:
+                total += os.path.getsize(os.path.join(root, f))
+            except OSError:
+                pass
+    return total
+
+
+def _run_ytdlp(job: Job, cfg: dict, out_dir: str, strategy: "bypass.Strategy", fast: bool = False) -> tuple[bool, str]:
+    fcfg = cfg["formats"][job.fmt]
+    conns = max(1, min(16, int(cfg.get("connections") or 8)))
+    cmd = _base_args(job.platform, job.workdir, strategy)
+    cmd += ["-N", str(conns), "--no-mtime"]
+    if fast:
+        cmd += [
+            "--downloader", "https:aria2c",
+            "--downloader-args",
+            f"aria2c:-x{conns} -s{conns} -k1M --file-allocation=none --console-log-level=warn --summary-interval=0 --max-tries=5 --retry-wait=2",
+        ]
     cmd += ["-f", fcfg.get("format") or "bv*+ba/b"]
     if fcfg.get("sort"):
         cmd += ["-S", ",".join(fcfg["sort"])]
@@ -276,16 +418,32 @@ def _download(job: Job) -> None:
         job.url,
     ]
 
-    job.status = "downloading"
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=job.workdir)
     stderr_buf: list[str] = []
-    threading.Thread(target=lambda: stderr_buf.extend(proc.stderr), daemon=True).start()
+    t = threading.Thread(target=lambda: stderr_buf.extend(proc.stderr), daemon=True)
+    t.start()
     deadline = time.time() + JOB_TIMEOUT_SECONDS
     last_pct = 0.0
+
+    def monitor() -> None:
+        prev, t_prev = 0, time.time()
+        while proc.poll() is None:
+            time.sleep(1)
+            size = _dir_size(out_dir)
+            now = time.time()
+            job.downloaded = size
+            if fast and size > prev and job.status == "downloading":
+                job.note = ""
+                job.speed = f"{(size - prev) / max(now - t_prev, 0.1) / 1048576:.1f}MiB/s"
+            prev, t_prev = size, now
+
+    threading.Thread(target=monitor, daemon=True).start()
     for line in proc.stdout:  # type: ignore[union-attr]
         line = line.strip()
         m = PROG_RE.match(line)
         if m:
+            job.status = "downloading"
+            job.note = ""
             pct = float(m.group(1))
             if pct + 5 < last_pct:  # bắt đầu tải luồng mới (vd: tiếng sau hình)
                 job.phase += 1
@@ -298,15 +456,18 @@ def _download(job: Job) -> None:
             job.error = "Quá thời gian xử lý."
             break
     proc.wait()
+    t.join(timeout=5)
+    stderr = "".join(stderr_buf)
     if proc.returncode != 0:
-        job.status = "error"
-        job.error = job.error or _clean_error("".join(stderr_buf))
-        return
-    files = [f for f in os.listdir(out_dir) if not f.endswith((".part", ".ytdl"))]
-    if not files:
-        job.status = "error"
+        return False, stderr
+    if not [f for f in os.listdir(out_dir) if not f.endswith((".part", ".ytdl"))]:
         job.error = "Không tạo được file (có thể video vượt quá thời lượng cho phép)."
-        return
+        return False, stderr
+    return True, ""
+
+
+def _finish(job: Job, out_dir: str) -> None:
+    files = [f for f in os.listdir(out_dir) if not f.endswith((".part", ".ytdl"))]
     files.sort(key=lambda f: os.path.getsize(os.path.join(out_dir, f)), reverse=True)
     job.filepath = os.path.join(out_dir, files[0])
     job.filename = files[0]

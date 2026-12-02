@@ -23,7 +23,26 @@ export interface FormatConfig {
   sort: string[];
 }
 
+export interface SiteTexts {
+  title: string;
+  by: string;
+  tagline: string;
+  badge: string;
+  /** Dòng chữ cuối trang. Xuống dòng bằng Enter. */
+  footer: string;
+}
+
+export const DEFAULT_TEXTS: SiteTexts = {
+  title: "Tải Video Đa Nền Tảng",
+  by: "By DucAnhIT",
+  tagline: "TikTok · Facebook · YouTube. Chất lượng cao nhất: MP4 4K, 2K, MP3.",
+  badge: "Không Quảng Cáo",
+  footer: "Chỉ tải nội dung bạn có quyền sử dụng.\nFile được xoá khỏi máy chủ sau 30 phút.",
+};
+
 export interface AppConfig {
+  /** Chữ hiển thị trên trang tải. */
+  texts: SiteTexts;
   /** Địa chỉ backend (yt-dlp + ffmpeg), vd https://downloader.onrender.com */
   backendUrl: string;
   notice: string;
@@ -37,6 +56,24 @@ export interface AppConfig {
   sleepRequests: number;
   impersonate: string;
   geoBypassCountry: string;
+  /** Tải nhiều luồng song song bằng aria2c (nhanh hơn). */
+  fastDownload: boolean;
+  /** Số kết nối song song khi tải. */
+  connections: number;
+  /** Tự thử nhiều cách kết nối khi bị chặn. */
+  autoBypass: boolean;
+  /** Dùng Cloudflare WARP (chạy sẵn trong máy chủ tải) làm đường mạng dự phòng. */
+  useWarp: boolean;
+  /** Khi có proxy, vẫn thử thêm kết nối trực tiếp. */
+  tryDirect: boolean;
+  maxAttempts: number;
+  /** Danh sách player client YouTube để thử lần lượt. */
+  youtubeClients: string[];
+  /** Máy chủ dự phòng cobalt (tuỳ chọn), vd https://cobalt.example.com */
+  cobaltUrl: string;
+  cobaltKey: string;
+  /** Cho phép dùng cookies đã dán (chỉ thử sau cùng). Mặc định tắt cho an toàn. */
+  useCookies: boolean;
   ytdlpChannel: "stable" | "nightly";
   ytdlpUpdateToken: number;
   mp3Bitrate: string;
@@ -45,6 +82,7 @@ export interface AppConfig {
 }
 
 export const DEFAULT_CONFIG: AppConfig = {
+  texts: DEFAULT_TEXTS,
   backendUrl: "",
   notice: "",
   maintenance: false,
@@ -57,6 +95,16 @@ export const DEFAULT_CONFIG: AppConfig = {
   sleepRequests: 0,
   impersonate: "",
   geoBypassCountry: "",
+  fastDownload: true,
+  connections: 8,
+  autoBypass: true,
+  useWarp: true,
+  tryDirect: true,
+  maxAttempts: 8,
+  youtubeClients: ["default", "tv_simply", "tv,web_safari", "android_vr", "mweb", "web_embedded"],
+  cobaltUrl: "",
+  cobaltKey: "",
+  useCookies: false,
   ytdlpChannel: "stable",
   ytdlpUpdateToken: 0,
   mp3Bitrate: "320",
@@ -89,6 +137,7 @@ export function mergeConfig(base: AppConfig, override: Partial<AppConfig> | null
 export function publicConfig(c: AppConfig) {
   return {
     backendUrl: c.backendUrl,
+    texts: c.texts,
     notice: c.notice,
     maintenance: c.maintenance,
     platforms: Object.fromEntries(Object.entries(c.platforms).map(([k, p]) => [k, { enabled: p.enabled }])),

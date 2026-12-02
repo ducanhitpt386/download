@@ -9,7 +9,7 @@ import time
 
 import httpx
 
-from . import downloader
+from . import bypass, downloader
 from .config import CONFIG_URL, store
 
 SITES = {
@@ -53,6 +53,27 @@ def system_checks() -> list[dict]:
     deno = _version(["deno", "--version"])
     checks.append(_check("deno (giải mã YouTube)", bool(deno), deno or "Không có deno, YouTube có thể lỗi chữ ký.", "" if deno else "Deploy backend bằng Dockerfile có sẵn."))
 
+    warp = bypass.warp_available()
+    warp_ip = ""
+    if warp:
+        try:
+            warp_ip = httpx.get("https://api.ipify.org", timeout=8, proxy=bypass.WARP_PROXY).text.strip()
+        except Exception as e:  # noqa: BLE001
+            warp_ip = f"lỗi: {str(e)[:120]}"
+    checks.append(_check("Cloudflare WARP (đường mạng dự phòng)", warp and not warp_ip.startswith("lỗi"),
+                         f"Đang chạy, IP {warp_ip}" if warp else "Không chạy.",
+                         "" if warp else "Deploy backend bằng Dockerfile mới (ENABLE_WARP=1). Xem nhật ký khởi động trên Render."))
+    pot = bypass.pot_available()
+    checks.append(_check("Bộ tạo PO Token YouTube", pot, "Đang chạy" if pot else "Không chạy.",
+                         "" if pot else "Deploy backend bằng Dockerfile mới (ENABLE_POT=1)."))
+    if cfg.get("cobaltUrl"):
+        try:
+            r = httpx.get(cfg["cobaltUrl"].rstrip("/") + "/", timeout=10)
+            ok = r.status_code < 500
+            checks.append(_check("Máy chủ dự phòng cobalt", ok, f"HTTP {r.status_code}", "" if ok else "Kiểm tra địa chỉ cobalt."))
+        except Exception as e:  # noqa: BLE001
+            checks.append(_check("Máy chủ dự phòng cobalt", False, str(e)[:200], "Kiểm tra địa chỉ cobalt."))
+
     if not CONFIG_URL:
         checks.append(_check("Đồng bộ cấu hình", False, "Backend chưa có biến CONFIG_URL.", "Đặt CONFIG_URL = https://<web>/api/internal/config trên máy chủ backend."))
     else:
@@ -88,34 +109,17 @@ def system_checks() -> list[dict]:
 def test_url(url: str) -> dict:
     platform = downloader.detect_platform(url or "")
     if not platform:
-        return {"ok": False, "reason": "Link không phải YouTube/TikTok/Facebook.", "fix": "", "log": ""}
-    workdir = tempfile.mkdtemp(prefix="diag-")
-    try:
-        cmd = downloader._base_args(platform, workdir) + ["-J", "-v", url]
-        cmd = [c for c in cmd if c != "--no-warnings"]
-        t = time.time()
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=100, cwd=workdir)
-        secs = round(time.time() - t, 1)
-    except subprocess.TimeoutExpired:
-        return {"ok": False, "platform": platform, "reason": "Quá 100 giây chưa lấy được thông tin.", "fix": "Thử đặt Proxy hoặc bật Chỉ dùng IPv4.", "log": ""}
-    finally:
-        shutil.rmtree(workdir, ignore_errors=True)
-    # Ẩn cookies/proxy khỏi nhật ký
-    log_lines = [l for l in r.stderr.splitlines() if "cookie" not in l.lower() and "proxy" not in l.lower()]
-    log = "\n".join(log_lines[-40:])
-    if r.returncode == 0:
-        import json
-
-        data = json.loads(r.stdout)
+        return {"ok": False, "reason": "Link không phải YouTube/TikTok/Facebook.", "fix": "", "log": "", "attempts": []}
+    t = time.time()
+    data, err, attempts = downloader._try_info(url, platform, time.time() + 90)
+    secs = round(time.time() - t, 1)
+    if data:
         heights = [f.get("height") or 0 for f in data.get("formats") or [] if (f.get("vcodec") or "none") != "none"]
-        return {
-            "ok": True,
-            "platform": platform,
-            "title": data.get("title"),
-            "maxHeight": max(heights) if heights else 0,
-            "formats": len(data.get("formats") or []),
-            "seconds": secs,
-            "log": log,
-        }
-    hint = downloader.diagnose_error(r.stderr)
-    return {"ok": False, "platform": platform, "seconds": secs, **hint, "log": log}
+        return {"ok": True, "platform": platform, "title": data.get("title"), "maxHeight": max(heights) if heights else 0,
+                "formats": len(data.get("formats") or []), "seconds": secs, "attempts": attempts, "log": ""}
+    lines = [l for l in err.splitlines() if "cookie" not in l.lower() and "proxy" not in l.lower()]
+    out = {"ok": False, "platform": platform, "seconds": secs, **downloader.diagnose_error(err),
+           "attempts": attempts, "log": "\n".join(lines[-30:])}
+    if bypass.cobalt_enabled(store.get()):
+        out["fix"] = "Người dùng vẫn tải được nhờ máy chủ dự phòng cobalt. " + out.get("fix", "")
+    return out

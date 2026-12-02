@@ -10,15 +10,18 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
-from . import diagnostics, downloader
+from . import bypass, diagnostics, downloader
 from .config import BACKEND_SECRET, CONFIG_URL, store
 
 app = FastAPI(title="Video Downloader Backend")
 
-origins = [o.strip() for o in os.getenv("ALLOWED_ORIGINS", "*").split(",") if o.strip()]
+# Bỏ dấu "/" thừa ở cuối để tránh lỗi CORS do gõ "https://ten.vercel.app/".
+origins = [o.strip().rstrip("/") for o in os.getenv("ALLOWED_ORIGINS", "*").split(",") if o.strip()]
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,
+    # Cho phép thêm các tên miền xem trước của Vercel, vd ALLOWED_ORIGIN_REGEX=https://.*\.vercel\.app
+    allow_origin_regex=os.getenv("ALLOWED_ORIGIN_REGEX") or None,
     allow_methods=["GET", "POST"],
     allow_headers=["*"],
     expose_headers=["Content-Disposition", "Content-Length"],
@@ -39,10 +42,19 @@ def _user_error(_req, exc: downloader.UserError):
     return JSONResponse({"error": str(exc)}, status_code=400)
 
 
-def _ytdlp_version() -> str:
+_ver_cache = {"v": "", "t": 0.0}
+
+
+def _ytdlp_version(fresh: bool = False) -> str:
+    """Phiên bản yt-dlp (lưu tạm 5 phút vì Render gọi /api/health liên tục)."""
+    import time
+
+    if not fresh and _ver_cache["v"] and time.time() - _ver_cache["t"] < 300:
+        return _ver_cache["v"]
     try:
         res = subprocess.run([sys.executable, "-m", "yt_dlp", "--version"], capture_output=True, text=True, timeout=30)
-        return res.stdout.strip()
+        _ver_cache.update(v=res.stdout.strip(), t=time.time())
+        return _ver_cache["v"]
     except Exception:  # noqa: BLE001
         return "?"
 
@@ -55,6 +67,8 @@ def health():
         "ytdlp": _ytdlp_version(),
         "configConnected": bool(CONFIG_URL) and not store.last_error,
         "configError": store.last_error,
+        "warp": bypass.warp_available(),
+        "pot": bypass.pot_available(),
     }
 
 
@@ -98,7 +112,7 @@ def update_ytdlp(x_backend_secret: str | None = Header(default=None)):
     store._fetched_at = 0  # lấy lại cấu hình mới nhất (kênh stable/nightly)
     store.get()
     log = store.update_ytdlp()
-    return {"ok": True, "ytdlp": _ytdlp_version(), "log": log[-1000:]}
+    return {"ok": True, "ytdlp": _ytdlp_version(fresh=True), "log": log[-1000:]}
 
 
 @app.post("/api/admin/reload-config")

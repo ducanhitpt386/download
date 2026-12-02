@@ -11,7 +11,8 @@ const IMPERSONATE = [["", "Tắt"], ["chrome", "Chrome"], ["safari", "Safari"], 
 const lines = (s: string) => s.split("\n").map((l) => l.trim()).filter(Boolean);
 
 type Check = { name: string; ok: boolean; detail: string; fix?: string };
-type Test = { ok: boolean; platform?: string; title?: string; maxHeight?: number; formats?: number; seconds?: number; reason?: string; fix?: string; log?: string };
+type Attempt = { strategy: string; ok: boolean; reason?: string };
+type Test = { attempts?: Attempt[]; ok: boolean; platform?: string; title?: string; maxHeight?: number; formats?: number; seconds?: number; reason?: string; fix?: string; log?: string };
 
 function Switch({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
   return (
@@ -143,6 +144,7 @@ export default function Admin() {
   };
 
   const set = (patch: Partial<AppConfig>) => setCfg((c) => (c ? { ...c, ...patch } : c));
+  const setTexts = (patch: Partial<AppConfig["texts"]>) => setCfg((c) => (c ? { ...c, texts: { ...c.texts, ...patch } } : c));
   const setPlatform = (k: PlatformKey, patch: Partial<PlatformConfig>) =>
     setCfg((c) => (c ? { ...c, platforms: { ...c.platforms, [k]: { ...c.platforms[k], ...patch } } } : c));
   const setFormat = (k: FormatKey, patch: Partial<AppConfig["formats"][FormatKey]>) =>
@@ -197,24 +199,20 @@ export default function Admin() {
         </header>
 
         <nav className="nav">
-          <a href="#kiem-tra">Kiểm tra</a><a href="#chung">Chung</a><a href="#sua-loi">Sửa lỗi</a>
-          <a href="#youtube">YouTube</a><a href="#tiktok">TikTok</a><a href="#facebook">Facebook</a>
-          <a href="#dinh-dang">Định dạng</a><a href="#bao-mat">Bảo mật</a>
+          <a href="#kiem-tra">Kiểm tra</a><a href="#cai-dat">Cài đặt</a><a href="#nang-cao">Nâng cao</a><a href="#bao-mat">Bảo mật</a>
         </nav>
 
-        {!cfg.backendUrl && <div className="alert warn" style={{ marginTop: 0, marginBottom: 12 }}><Icon.alert /><div><b>Chưa có máy chủ tải</b>Nhập "Địa chỉ máy chủ tải" ở mục Chung bên dưới thì người dùng mới tải được video. Xem README để cài máy chủ tải miễn phí trên Render.</div></div>}
+        {!cfg.backendUrl && <div className="alert warn" style={{ marginTop: 0, marginBottom: 12 }}><Icon.alert /><div><b>Chưa có máy chủ tải</b>Nhập "Địa chỉ máy chủ tải" ở mục Cài đặt bên dưới thì người dùng mới tải được video.</div></div>}
         {!meta.storageReady && <div className="alert warn" style={{ marginTop: 0, marginBottom: 12 }}><Icon.alert /><div><b>Chưa kết nối kho lưu trữ</b>Cấu hình sẽ mất khi Vercel khởi động lại. Vào Vercel, Storage, Upstash Redis, Connect, rồi Redeploy.</div></div>}
         {meta.defaultPassword && <div className="alert warn" style={{ marginTop: 0, marginBottom: 12 }}><Icon.alert /><div>Bạn đang dùng mật khẩu mặc định. Hãy đổi ở mục <a href="#bao-mat">Bảo mật</a>.</div></div>}
 
+        {/* ---------------- KIỂM TRA ---------------- */}
         <section className="card" id="kiem-tra">
-          <h3>Kiểm tra và chẩn đoán</h3>
-          <p className="hint">"Kiểm tra kết nối" xem web, kho lưu trữ và máy chủ tải đã nối với nhau chưa. "Chẩn đoán lỗi" kiểm tra máy chủ tải (yt-dlp, ffmpeg, mạng đến từng nền tảng) và chạy thử link bạn nhập để chỉ ra vì sao không tải được.</p>
-          <div className="actions">
-            <button className="btn small" disabled={!!busy} onClick={() => backend("connection")}><Spin on={busy === "connection"} /> Kiểm tra kết nối</button>
-          </div>
-          <label>Link để thử (không bắt buộc)</label>
-          <input value={testUrl} onChange={(e) => setTestUrl(e.target.value)} placeholder="Dán link video đang bị lỗi" inputMode="url" />
-          <div className="actions">
+          <h3>Kiểm tra</h3>
+          <p className="hint">Không tải được? Dán link đang lỗi rồi bấm Chẩn đoán, trang sẽ chỉ ra nguyên nhân và cách sửa.</p>
+          <input style={{ marginTop: 12 }} value={testUrl} onChange={(e) => setTestUrl(e.target.value)} placeholder="Dán link video để thử (không bắt buộc)" inputMode="url" />
+          <div className="btn-row">
+            <button className="btn small secondary" disabled={!!busy} onClick={() => backend("connection")}><Spin on={busy === "connection"} /> Kiểm tra kết nối</button>
             <button className="btn small" disabled={!!busy} onClick={() => backend("diagnose")}><Spin on={busy === "diagnose"} /> Chẩn đoán lỗi</button>
           </div>
           {busy === "diagnose" && <p className="hint">Đang chẩn đoán, có thể mất tới 1 phút...</p>}
@@ -224,27 +222,28 @@ export default function Admin() {
               {test.ok ? <Icon.check /> : <Icon.alert />}
               <div style={{ minWidth: 0 }}>
                 {test.ok ? (
-                  <><b>Link tải được</b>{test.title} · tối đa {test.maxHeight}p · {test.formats} định dạng · {test.seconds}s</>
+                  <><b>Link tải được</b>{test.title} · tối đa {test.maxHeight}p · {test.seconds}s</>
                 ) : (
                   <><b>{test.reason}</b>Cách sửa: {test.fix}</>
                 )}
-                {test.log && <details><summary>Xem nhật ký yt-dlp</summary><pre>{test.log}</pre></details>}
+                {test.attempts && test.attempts.length > 0 && (
+                  <details><summary>Các cách đã thử ({test.attempts.length})</summary>
+                    <div style={{ marginTop: 6 }}>
+                      {test.attempts.map((a, i) => (
+                        <div key={i} style={{ fontSize: ".85rem" }}>{a.ok ? "✓" : "✗"} {a.strategy}{a.reason ? `: ${a.reason}` : ""}</div>
+                      ))}
+                    </div>
+                  </details>
+                )}
+                {test.log && <details><summary>Nhật ký chi tiết</summary><pre>{test.log}</pre></details>}
               </div>
             </div>
           )}
-          <label>Khi YouTube/TikTok/Facebook vừa thay đổi</label>
-          <div className="grid2">
-            <select value={cfg.ytdlpChannel} onChange={(e) => set({ ytdlpChannel: e.target.value as "stable" | "nightly" })}>
-              <option value="stable">Kênh ổn định (stable)</option>
-              <option value="nightly">Kênh sửa lỗi mới nhất (nightly)</option>
-            </select>
-            <button className="btn small" style={{ height: 48 }} disabled={!!busy} onClick={async () => { await save(); await backend("update"); }}>
-              <Spin on={busy === "update"} /> Cập nhật yt-dlp
-            </button>
-          </div>
-          <p className="hint">Bản ổn định chưa sửa được thì chọn nightly rồi bấm cập nhật lại.</p>
-          <div className="actions">
-            <button className="btn small secondary" disabled={!!busy} onClick={() => backend("reload")}><Spin on={busy === "reload"} /> Áp dụng cấu hình ngay</button>
+          <div className="divider" />
+          <p className="hint" style={{ marginTop: 0 }}>Khi YouTube/TikTok/Facebook vừa thay đổi và tải bị lỗi, bấm nút này trước tiên.</p>
+          <div className="btn-row">
+            <button className="btn small" disabled={!!busy} onClick={async () => { await save(); await backend("update"); }}><Spin on={busy === "update"} /> Cập nhật yt-dlp</button>
+            <button className="btn small secondary" disabled={!!busy} onClick={() => backend("reload")}><Spin on={busy === "reload"} /> Áp dụng ngay</button>
           </div>
           {backendMsg && (
             <div className={"alert " + (backendMsg.ok ? "ok" : "error")}>
@@ -254,129 +253,217 @@ export default function Admin() {
           )}
         </section>
 
-        <section className="card" id="chung">
-          <h3>Chung</h3>
-          <label>Địa chỉ máy chủ tải (yt-dlp + ffmpeg)</label>
+        {/* ---------------- CÀI ĐẶT CƠ BẢN ---------------- */}
+        <section className="card" id="cai-dat">
+          <h3>Cài đặt</h3>
+          <label>Địa chỉ máy chủ tải</label>
           <input value={cfg.backendUrl} placeholder="https://ten-may-chu.onrender.com" onChange={(e) => set({ backendUrl: e.target.value })} inputMode="url" />
-          <p className="hint">Địa chỉ của máy chủ tải bạn đã tạo trên Render/VPS (xem README).</p>
           <label>Thông báo trên trang tải</label>
           <input value={cfg.notice} placeholder="Để trống nếu không có" onChange={(e) => set({ notice: e.target.value })} />
-          <Switch label="Tạm dừng toàn bộ (bảo trì)" checked={cfg.maintenance} onChange={(v) => set({ maintenance: v })} />
-          <div className="grid2">
-            <div>
-              <label>Thời lượng tối đa (phút)</label>
-              <input type="number" min={1} value={Math.round(cfg.maxDurationSeconds / 60)} onChange={(e) => set({ maxDurationSeconds: Number(e.target.value) * 60 })} />
-            </div>
-            <div>
-              <label>Chất lượng MP3 (kbps)</label>
-              <select value={cfg.mp3Bitrate} onChange={(e) => set({ mp3Bitrate: e.target.value })}>
-                {["128", "192", "256", "320"].map((b) => <option key={b} value={b}>{b}</option>)}
-              </select>
-            </div>
+
+          <details className="group" style={{ marginTop: 14 }}>
+            <summary>Chữ trên trang tải</summary>
+            <label>Tên trang</label>
+            <input value={cfg.texts.title} onChange={(e) => setTexts({ title: e.target.value })} />
+            <label>Dòng tên tác giả (màu gradient)</label>
+            <input value={cfg.texts.by} placeholder="Để trống để ẩn" onChange={(e) => setTexts({ by: e.target.value })} />
+            <label>Dòng mô tả</label>
+            <input value={cfg.texts.tagline} placeholder="Để trống để ẩn" onChange={(e) => setTexts({ tagline: e.target.value })} />
+            <label>Nhãn nhỏ</label>
+            <input value={cfg.texts.badge} placeholder="Để trống để ẩn" onChange={(e) => setTexts({ badge: e.target.value })} />
+            <label>Dòng chữ cuối trang</label>
+            <textarea style={{ minHeight: 64, fontFamily: "inherit", fontSize: 15 }} value={cfg.texts.footer} placeholder="Để trống để ẩn" onChange={(e) => setTexts({ footer: e.target.value })} />
+            <button className="btn ghost small" style={{ paddingLeft: 2 }} onClick={() => set({ texts: defaults.texts })}>Về mặc định</button>
+          </details>
+
+          <p className="group-title">Nền tảng</p>
+          <div className="checks">
+            {(Object.keys(PLATFORM_NAMES) as PlatformKey[]).map((k) => {
+              const I = Icon[k];
+              return (
+                <div className="check-item" key={k} style={{ alignItems: "center" }}>
+                  <span className={"pf pf-" + k}><I /></span>
+                  <b style={{ flex: 1 }}>{PLATFORM_NAMES[k]}</b>
+                  <label className="switch" style={{ margin: 0 }}>
+                    <input type="checkbox" checked={cfg.platforms[k].enabled} onChange={(e) => setPlatform(k, { enabled: e.target.checked })} aria-label={"Cho phép " + PLATFORM_NAMES[k]} />
+                    <span />
+                  </label>
+                </div>
+              );
+            })}
           </div>
+
+          <p className="group-title">Tự động</p>
+          <Switch label="Tải nhanh (nhiều luồng song song)" checked={cfg.fastDownload} onChange={(v) => set({ fastDownload: v })} />
+          <Switch label="Tự vượt chặn khi bị chặn" checked={cfg.autoBypass} onChange={(v) => set({ autoBypass: v })} />
+          <Switch label="Dùng mạng Cloudflare WARP" checked={cfg.useWarp} onChange={(v) => set({ useWarp: v })} />
+          <Switch label="Bảo trì (tạm dừng tải)" checked={cfg.maintenance} onChange={(v) => set({ maintenance: v })} />
         </section>
 
-        <section className="card" id="sua-loi">
-          <h3>Sửa lỗi chung (mạng và chống chặn)</h3>
-          <p className="hint">Áp dụng cho cả 3 nền tảng. Mỗi nền tảng có thể đặt riêng ở mục của nó.</p>
-          <label>Proxy</label>
-          <input value={cfg.proxy} placeholder="http://user:pass@host:port hoặc socks5://..." onChange={(e) => set({ proxy: e.target.value })} />
-          <p className="hint">Dùng khi nền tảng chặn IP máy chủ. Proxy dân dụng (residential) hiệu quả nhất với YouTube.</p>
-          <div className="grid2">
-            <div>
-              <label>Giả lập trình duyệt</label>
-              <select value={cfg.impersonate} onChange={(e) => set({ impersonate: e.target.value })}>
-                {IMPERSONATE.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-              </select>
-            </div>
-            <div>
-              <label>Quốc gia giả lập</label>
-              <input value={cfg.geoBypassCountry} placeholder="vd VN, US" maxLength={2} onChange={(e) => set({ geoBypassCountry: e.target.value })} />
-            </div>
-            <div>
-              <label>Số lần thử lại</label>
-              <input type="number" min={0} max={20} value={cfg.retries} onChange={(e) => set({ retries: Number(e.target.value) })} />
-            </div>
-            <div>
-              <label>Nghỉ giữa các yêu cầu (giây)</label>
-              <input type="number" min={0} step={0.5} value={cfg.sleepRequests} onChange={(e) => set({ sleepRequests: Number(e.target.value) })} />
-            </div>
-          </div>
-          <Switch label="Chỉ dùng IPv4" checked={cfg.forceIpv4} onChange={(v) => set({ forceIpv4: v })} />
-          <label>User-Agent</label>
-          <input value={cfg.userAgent} placeholder="Để trống để dùng mặc định" onChange={(e) => set({ userAgent: e.target.value })} />
-          <label>Tham số yt-dlp nâng cao (mỗi dòng một phần)</label>
-          <textarea value={cfg.globalArgs.join("\n")} placeholder={"--concurrent-fragments\n4"} onChange={(e) => set({ globalArgs: lines(e.target.value) })} />
-        </section>
+        {/* ---------------- NÂNG CAO (thu gọn) ---------------- */}
+        <details className="card adv" id="nang-cao">
+          <summary>Cài đặt nâng cao<span>Chỉ cần khi Chẩn đoán gợi ý</span></summary>
 
-        {(Object.keys(PLATFORM_NAMES) as PlatformKey[]).map((k) => {
-          const p = cfg.platforms[k];
-          return (
-            <section className="card" key={k} id={k}>
-              <h3>{PLATFORM_NAMES[k]}</h3>
-              <Switch label="Cho phép tải" checked={p.enabled} onChange={(v) => setPlatform(k, { enabled: v })} />
-              <label>Sửa nhanh</label>
-              <div className="actions" style={{ marginTop: 0 }}>
-                {PRESETS[k].map((pr) => (
-                  <button key={pr.label} className="preset" onClick={() => setPlatform(k, pr.patch)}>{pr.label}</button>
-                ))}
+          <details className="group">
+            <summary>Sửa nhanh theo nền tảng</summary>
+            {(Object.keys(PLATFORM_NAMES) as PlatformKey[]).map((k) => (
+              <div key={k} style={{ marginTop: 10 }}>
+                <div style={{ fontWeight: 600, fontSize: ".9rem", marginBottom: 6 }}>{PLATFORM_NAMES[k]}</div>
+                <div className="actions" style={{ marginTop: 0 }}>
+                  {PRESETS[k].map((pr) => (
+                    <button key={pr.label} className="preset" onClick={() => setPlatform(k, pr.patch)}>{pr.label}</button>
+                  ))}
+                </div>
               </div>
-              <p className="hint">Bấm một cách sửa, rồi Lưu cấu hình và Chẩn đoán lại để xem đã được chưa.</p>
-              <label>Cookies (định dạng cookies.txt)</label>
-              <textarea value={p.cookies} placeholder="Dán nội dung cookies.txt xuất từ trình duyệt đã đăng nhập" onChange={(e) => setPlatform(k, { cookies: e.target.value })} />
-              <p className="hint">Dùng khi bị báo cần đăng nhập, xác nhận không phải bot, hoặc video riêng tư. Xuất bằng tiện ích "Get cookies.txt LOCALLY", nên dùng tài khoản phụ.</p>
-              {k === "youtube" && (
+            ))}
+            <p className="hint">Bấm một cách sửa, Lưu cấu hình, rồi Chẩn đoán lại.</p>
+          </details>
+
+          <details className="group">
+            <summary>Tốc độ và giới hạn</summary>
+            <div className="grid2">
+              <div>
+                <label>Số kết nối song song</label>
+                <input type="number" min={1} max={16} value={cfg.connections} onChange={(e) => set({ connections: Number(e.target.value) })} />
+              </div>
+              <div>
+                <label>Thời lượng tối đa (phút)</label>
+                <input type="number" min={1} value={Math.round(cfg.maxDurationSeconds / 60)} onChange={(e) => set({ maxDurationSeconds: Number(e.target.value) * 60 })} />
+              </div>
+              <div>
+                <label>Chất lượng MP3 (kbps)</label>
+                <select value={cfg.mp3Bitrate} onChange={(e) => set({ mp3Bitrate: e.target.value })}>
+                  {["128", "192", "256", "320"].map((b) => <option key={b} value={b}>{b}</option>)}
+                </select>
+              </div>
+              <div>
+                <label>Kênh cập nhật yt-dlp</label>
+                <select value={cfg.ytdlpChannel} onChange={(e) => set({ ytdlpChannel: e.target.value as "stable" | "nightly" })}>
+                  <option value="stable">Ổn định</option>
+                  <option value="nightly">Mới nhất (nightly)</option>
+                </select>
+              </div>
+            </div>
+            <p className="hint">8 kết nối là hợp với gói miễn phí. Máy chủ mạnh hơn có thể tăng lên 12–16.</p>
+          </details>
+
+          <details className="group">
+            <summary>Vượt chặn</summary>
+            <Switch label="Khi có proxy, vẫn thử kết nối trực tiếp" checked={cfg.tryDirect} onChange={(v) => set({ tryDirect: v })} />
+            <label>Số cách thử tối đa</label>
+            <input type="number" min={1} max={30} value={cfg.maxAttempts} onChange={(e) => set({ maxAttempts: Number(e.target.value) })} />
+            <label>Kiểu client YouTube để thử (mỗi dòng một kiểu)</label>
+            <textarea value={cfg.youtubeClients.join("\n")} onChange={(e) => set({ youtubeClients: lines(e.target.value) })} />
+            <button className="btn ghost small" style={{ paddingLeft: 2 }} onClick={() => set({ youtubeClients: defaults.youtubeClients })}>Về mặc định</button>
+            <label>Máy chủ dự phòng cobalt</label>
+            <input value={cfg.cobaltUrl} placeholder="https://cobalt.ten-ban.com (để trống nếu không dùng)" inputMode="url" onChange={(e) => set({ cobaltUrl: e.target.value })} />
+            <input style={{ marginTop: 8 }} value={cfg.cobaltKey} placeholder="API key cobalt (nếu có)" onChange={(e) => set({ cobaltKey: e.target.value })} />
+            <p className="hint">Khi mọi cách đều bị chặn, máy chủ sẽ tải qua cobalt.</p>
+          </details>
+
+          <details className="group">
+            <summary>Mạng và proxy</summary>
+            <label>Proxy chung</label>
+            <input value={cfg.proxy} placeholder="http://user:pass@host:port hoặc socks5://..." onChange={(e) => set({ proxy: e.target.value })} />
+            <div className="grid2">
+              <div>
+                <label>Giả lập trình duyệt</label>
+                <select value={cfg.impersonate} onChange={(e) => set({ impersonate: e.target.value })}>
+                  {IMPERSONATE.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                </select>
+              </div>
+              <div>
+                <label>Quốc gia giả lập</label>
+                <input value={cfg.geoBypassCountry} placeholder="vd VN, US" maxLength={2} onChange={(e) => set({ geoBypassCountry: e.target.value })} />
+              </div>
+              <div>
+                <label>Số lần thử lại</label>
+                <input type="number" min={0} max={20} value={cfg.retries} onChange={(e) => set({ retries: Number(e.target.value) })} />
+              </div>
+              <div>
+                <label>Nghỉ giữa yêu cầu (giây)</label>
+                <input type="number" min={0} step={0.5} value={cfg.sleepRequests} onChange={(e) => set({ sleepRequests: Number(e.target.value) })} />
+              </div>
+            </div>
+            <Switch label="Chỉ dùng IPv4" checked={cfg.forceIpv4} onChange={(v) => set({ forceIpv4: v })} />
+            <label>User-Agent</label>
+            <input value={cfg.userAgent} placeholder="Để trống để dùng mặc định" onChange={(e) => set({ userAgent: e.target.value })} />
+            <label>Tham số yt-dlp chung (mỗi dòng một phần)</label>
+            <textarea value={cfg.globalArgs.join("\n")} onChange={(e) => set({ globalArgs: lines(e.target.value) })} />
+          </details>
+
+          <details className="group">
+            <summary>Cookies (phương án cuối)</summary>
+            <Switch label="Cho phép dùng cookies" checked={cfg.useCookies} onChange={(v) => set({ useCookies: v })} />
+            <div className="hint" style={{ lineHeight: 1.55 }}>
+              Mặc định tắt cho an toàn. Khi bật, cookies chỉ được thử sau khi mọi cách khác thất bại. Luôn dùng <b>tài khoản phụ</b>, vì tài khoản dùng cookies có thể bị khoá. Cách lấy (1 lần, trên máy tính):
+              <ol style={{ margin: "4px 0 0", paddingLeft: 20 }}>
+                <li>Cài <a href="https://chromewebstore.google.com/detail/get-cookiestxt-locally/cclelndahbckbenkjhflpdbgdldlbecc" target="_blank" rel="noopener noreferrer" style={{ color: "#af52de", fontWeight: 600 }}>Get cookies.txt LOCALLY</a> cho Chrome.</li>
+                <li>Mở trang nền tảng, đăng nhập tài khoản phụ.</li>
+                <li>Bấm tiện ích, chọn <b>Copy</b>, dán vào ô tương ứng bên dưới.</li>
+              </ol>
+            </div>
+            {(Object.keys(PLATFORM_NAMES) as PlatformKey[]).map((k) => (
+              <div key={k}>
+                <label>Cookies {PLATFORM_NAMES[k]}</label>
+                <textarea style={{ minHeight: 64 }} value={cfg.platforms[k].cookies} placeholder="Dán nội dung cookies.txt" onChange={(e) => setPlatform(k, { cookies: e.target.value })} />
+              </div>
+            ))}
+          </details>
+
+          {(Object.keys(PLATFORM_NAMES) as PlatformKey[]).map((k) => {
+            const p = cfg.platforms[k];
+            return (
+              <details className="group" key={k}>
+                <summary>Riêng cho {PLATFORM_NAMES[k]}</summary>
+                {k === "youtube" && (
+                  <div className="grid2">
+                    <div>
+                      <label>Player client cố định</label>
+                      <input value={p.playerClient || ""} placeholder="Để trống: tự chọn" onChange={(e) => setPlatform(k, { playerClient: e.target.value })} />
+                    </div>
+                    <div>
+                      <label>PO Token thủ công</label>
+                      <input value={p.poToken || ""} placeholder="Để trống: tự tạo" onChange={(e) => setPlatform(k, { poToken: e.target.value })} />
+                    </div>
+                  </div>
+                )}
                 <div className="grid2">
                   <div>
-                    <label>Player client</label>
-                    <input value={p.playerClient || ""} placeholder="vd tv,web_safari" onChange={(e) => setPlatform(k, { playerClient: e.target.value })} />
+                    <label>Proxy riêng</label>
+                    <input value={p.proxy} placeholder="Để trống: dùng proxy chung" onChange={(e) => setPlatform(k, { proxy: e.target.value })} />
                   </div>
                   <div>
-                    <label>PO Token</label>
-                    <input value={p.poToken || ""} placeholder="vd web.gvs+XXXX" onChange={(e) => setPlatform(k, { poToken: e.target.value })} />
+                    <label>Giả lập trình duyệt</label>
+                    <select value={p.impersonate} onChange={(e) => setPlatform(k, { impersonate: e.target.value })}>
+                      {IMPERSONATE.map(([v, l]) => <option key={v} value={v}>{v ? l : "Theo cấu hình chung"}</option>)}
+                    </select>
                   </div>
                 </div>
-              )}
-              <div className="grid2">
-                <div>
-                  <label>Proxy riêng</label>
-                  <input value={p.proxy} placeholder="Để trống để dùng proxy chung" onChange={(e) => setPlatform(k, { proxy: e.target.value })} />
-                </div>
-                <div>
-                  <label>Giả lập trình duyệt riêng</label>
-                  <select value={p.impersonate} onChange={(e) => setPlatform(k, { impersonate: e.target.value })}>
-                    {IMPERSONATE.map(([v, l]) => <option key={v} value={v}>{v ? l : "Theo cấu hình chung"}</option>)}
-                  </select>
-                </div>
-              </div>
-              <label>Tham số yt-dlp riêng (mỗi dòng một phần)</label>
-              <textarea value={p.args.join("\n")} placeholder={k === "youtube" ? "--extractor-args\nyoutube:skip=translated_subs" : ""} onChange={(e) => setPlatform(k, { args: lines(e.target.value) })} />
-            </section>
-          );
-        })}
+                <label>Tham số yt-dlp riêng (mỗi dòng một phần)</label>
+                <textarea value={p.args.join("\n")} onChange={(e) => setPlatform(k, { args: lines(e.target.value) })} />
+              </details>
+            );
+          })}
 
-        <section className="card" id="dinh-dang">
-          <h3>Định dạng tải</h3>
-          <p className="hint">Cú pháp yt-dlp: ô "format" là tham số -f, ô "sắp xếp" là -S (cách nhau bằng dấu phẩy).</p>
-          {(Object.keys(FORMAT_NAMES) as FormatKey[]).map((k) => (
-            <div key={k} style={{ borderTop: "1px solid var(--sep)", marginTop: 14, paddingTop: 2 }}>
-              <label>{FORMAT_NAMES[k]}: tên hiển thị</label>
-              <input value={cfg.formats[k].label} onChange={(e) => setFormat(k, { label: e.target.value })} />
-              <div className="grid2">
-                <div>
-                  <label>format (-f)</label>
-                  <input value={cfg.formats[k].format} onChange={(e) => setFormat(k, { format: e.target.value })} />
+          <details className="group">
+            <summary>Định dạng tải</summary>
+            <p className="hint">Cú pháp yt-dlp: "format" là -f, "sắp xếp" là -S.</p>
+            {(Object.keys(FORMAT_NAMES) as FormatKey[]).map((k) => (
+              <div key={k} style={{ marginTop: 12 }}>
+                <label>{FORMAT_NAMES[k]}</label>
+                <input value={cfg.formats[k].label} placeholder="Tên hiển thị" onChange={(e) => setFormat(k, { label: e.target.value })} />
+                <div className="grid2" style={{ marginTop: 8 }}>
+                  <input value={cfg.formats[k].format} placeholder="format (-f)" onChange={(e) => setFormat(k, { format: e.target.value })} />
+                  <input value={cfg.formats[k].sort.join(",")} placeholder="sắp xếp (-S)" onChange={(e) => setFormat(k, { sort: e.target.value.split(",").map((s) => s.trim()).filter(Boolean) })} />
                 </div>
-                <div>
-                  <label>sắp xếp (-S)</label>
-                  <input value={cfg.formats[k].sort.join(",")} onChange={(e) => setFormat(k, { sort: e.target.value.split(",").map((s) => s.trim()).filter(Boolean) })} />
-                </div>
+                <button className="btn ghost small" style={{ paddingLeft: 2 }} onClick={() => setFormat(k, defaults.formats[k])}>Về mặc định</button>
               </div>
-              <button className="btn ghost small" style={{ paddingLeft: 2 }} onClick={() => setFormat(k, defaults.formats[k])}>Về mặc định</button>
-            </div>
-          ))}
-        </section>
+            ))}
+          </details>
+        </details>
 
+        {/* ---------------- BẢO MẬT ---------------- */}
         <section className="card" id="bao-mat">
           <h3>Đổi mật khẩu admin</h3>
           <div className="grid2" style={{ marginTop: 10 }}>
