@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
-from . import downloader
+from . import diagnostics, downloader
 from .config import BACKEND_SECRET, CONFIG_URL, store
 
 app = FastAPI(title="Video Downloader Backend")
@@ -107,3 +107,17 @@ def reload_config(x_backend_secret: str | None = Header(default=None)):
     store._fetched_at = 0
     store.get()
     return {"ok": not store.last_error, "error": store.last_error}
+
+
+class DiagReq(BaseModel):
+    url: str = ""
+
+
+@app.post("/api/admin/diagnose")
+def diagnose(req: DiagReq, x_backend_secret: str | None = Header(default=None)):
+    """Kiểm tra toàn bộ hệ thống, và chạy thử một link nếu có."""
+    _check_secret(x_backend_secret)
+    out = {"checks": diagnostics.system_checks()}
+    if req.url.strip():
+        out["test"] = diagnostics.test_url(req.url.strip())
+    return out

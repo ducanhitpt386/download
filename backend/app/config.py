@@ -24,13 +24,18 @@ DEFAULT_CONFIG: dict = {
     "proxy": "",
     "userAgent": "",
     "globalArgs": [],
+    "forceIpv4": False,
+    "retries": 3,
+    "sleepRequests": 0,
+    "impersonate": "",
+    "geoBypassCountry": "",
     "ytdlpChannel": "stable",  # stable | nightly
     "ytdlpUpdateToken": 0,
     "mp3Bitrate": "320",
     "platforms": {
-        "youtube": {"enabled": True, "cookies": "", "args": []},
-        "tiktok": {"enabled": True, "cookies": "", "args": []},
-        "facebook": {"enabled": True, "cookies": "", "args": []},
+        "youtube": {"enabled": True, "cookies": "", "args": [], "proxy": "", "impersonate": "", "playerClient": "", "poToken": ""},
+        "tiktok": {"enabled": True, "cookies": "", "args": [], "proxy": "", "impersonate": ""},
+        "facebook": {"enabled": True, "cookies": "", "args": [], "proxy": "", "impersonate": ""},
     },
     "formats": {
         "4k": {
@@ -108,9 +113,9 @@ class ConfigStore:
         nightly = self._config.get("ytdlpChannel") == "nightly"
         cmd = [sys.executable, "-m", "pip", "install", "-U", "--no-cache-dir"]
         if nightly:
-            cmd += ["--pre", "yt-dlp[default]"]
+            cmd += ["--pre", "yt-dlp[default,curl-cffi]"]
         else:
-            cmd += ["yt-dlp[default]"]
+            cmd += ["yt-dlp[default,curl-cffi]"]
         res = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
         self.update_log = (res.stdout[-1500:] + res.stderr[-1500:]).strip()
         log.info("yt-dlp update: %s", self.update_log)

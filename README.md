@@ -1,4 +1,6 @@
-# Tải Video TikTok, Facebook, YouTube
+# Tải Video Đa Nền Tảng By DucAnhIT
+
+TikTok · Facebook · YouTube. Chất lượng cao nhất: MP4 4K, 2K, MP3. Không Quảng Cáo.
 
 Web tải video chất lượng cao nhất: **MP4 4K có tiếng**, **MP4 4K không tiếng**, **MP4 2K có tiếng**, **MP3**.
 Người dùng chọn nền tảng, dán link, bấm tải. Trên điện thoại có nút **Lưu vào Thư viện ảnh**.
@@ -45,17 +47,24 @@ Tạo chuỗi ngẫu nhiên: `openssl rand -hex 32` hoặc dùng trang tạo m�
 Gói miễn phí của Render ngủ sau 15 phút không dùng (lần đầu mở lại chờ khoảng 1 phút) và có 512MB RAM.
 Nếu tải 4K nhiều, nên dùng VPS hoặc gói trả phí.
 
-### 3. Cấu hình trong admin
+### 3. Nối web với máy chủ tải (sửa lỗi "Máy chủ tải chưa sẵn sàng")
 
-1. Mở `https://<ten-app>.vercel.app/admin`, mật khẩu mặc định **29081989@**.
-2. Dán địa chỉ backend vào ô **Địa chỉ backend**, bấm **Lưu cấu hình**, rồi **Kiểm tra backend**.
-3. **Đổi mật khẩu** ngay ở cuối trang.
+1. Trên trang web, bấm nút **Đăng nhập** góc trên bên phải (hoặc mở `/admin`). Mật khẩu mặc định **29081989@**.
+2. Mục **Chung**, ô **Địa chỉ máy chủ tải**: dán địa chỉ backend ở bước 2 (vd `https://video-downloader-backend.onrender.com`). Bấm **Lưu cấu hình**.
+3. Mục **Kiểm tra**, bấm **Kiểm tra kết nối**. Tất cả phải có dấu ✓ xanh; dòng nào đỏ đều ghi kèm cách sửa.
+4. Mục **Bảo mật**: đổi mật khẩu.
+
+Cách khác: đặt biến `BACKEND_URL` trên Vercel thì không cần nhập trong admin.
 
 Mật khẩu chỉ lưu dạng băm (scrypt), không lưu dạng chữ. Có thể đặt sẵn bằng biến `ADMIN_PASSWORD_HASH` trên Vercel.
 
 ## Khi không tải được nữa
 
-Thử lần lượt trong trang admin:
+Vào admin, mục **Kiểm tra**: dán link đang lỗi vào ô "Link để thử", bấm **Chẩn đoán lỗi**.
+Trang sẽ kiểm tra yt-dlp, ffmpeg, deno, kết nối đến từng nền tảng, chạy thử link, rồi ghi rõ nguyên nhân và cách sửa.
+Mỗi nền tảng có nút **Sửa nhanh** (đổi player client YouTube, giả lập trình duyệt Chrome/Safari...).
+
+Các cách sửa thường gặp:
 
 1. Bấm **Cập nhật yt-dlp** (bản mới thường đã sửa lỗi khi nền tảng đổi script).
 2. Chưa được thì đổi **Kênh cập nhật** sang `nightly`, lưu, rồi bấm **Cập nhật yt-dlp** lần nữa.

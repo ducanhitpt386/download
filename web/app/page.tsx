@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Background, Icon, ThemeToggle } from "./ui";
 
 type Platform = "tiktok" | "facebook" | "youtube";
 type FormatKey = "4k" | "4k_noaudio" | "2k" | "mp3";
@@ -10,6 +11,13 @@ const PLATFORMS: { key: Platform; label: string; hint: string }[] = [
   { key: "facebook", label: "Facebook", hint: "https://www.facebook.com/watch?v=... hoặc fb.watch/..." },
   { key: "youtube", label: "YouTube", hint: "https://www.youtube.com/watch?v=... hoặc youtu.be/..." },
 ];
+
+const FORMAT_STYLE: Record<FormatKey, { icon: () => React.ReactElement; color: string }> = {
+  "4k": { icon: Icon.film, color: "linear-gradient(135deg,#ff2d92,#af52de)" },
+  "4k_noaudio": { icon: Icon.mute, color: "linear-gradient(135deg,#5e5ce6,#0a84ff)" },
+  "2k": { icon: Icon.hd, color: "linear-gradient(135deg,#0a84ff,#30d0c6)" },
+  mp3: { icon: Icon.music, color: "linear-gradient(135deg,#ff9500,#ff2d55)" },
+};
 
 const FORMAT_DESC: Record<FormatKey, string> = {
   "4k": "Hình cao nhất (tới 2160p) + tiếng",
@@ -89,6 +97,7 @@ export default function Home() {
   const [savedFile, setSavedFile] = useState<File | null>(null);
   const [prepPct, setPrepPct] = useState<number | null>(null);
   const [doneMsg, setDoneMsg] = useState("");
+  const [noBackend, setNoBackend] = useState(false);
   const pollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -99,7 +108,7 @@ export default function Home() {
   const api = cfg?.backendUrl || "";
 
   const reset = () => {
-    setInfo(null); setJob(null); setJobFmt(null); setSavedFile(null); setPrepPct(null); setError(""); setDoneMsg("");
+    setNoBackend(false); setInfo(null); setJob(null); setJobFmt(null); setSavedFile(null); setPrepPct(null); setError(""); setDoneMsg("");
     if (pollRef.current) clearTimeout(pollRef.current);
   };
 
@@ -114,7 +123,12 @@ export default function Home() {
   };
 
   const post = async (path: string, body: unknown) => {
-    const r = await fetch(api + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    let r: Response;
+    try {
+      r = await fetch(api + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    } catch {
+      throw new Error("Không kết nối được máy chủ tải. Máy chủ có thể đang khởi động (khoảng 1 phút), bạn thử lại sau nhé.");
+    }
     const data = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(data.error || data.detail || `Lỗi máy chủ (${r.status})`);
     return data;
@@ -122,7 +136,7 @@ export default function Home() {
 
   const getInfo = async () => {
     reset();
-    if (!api) return setError("Admin chưa cấu hình địa chỉ máy chủ tải video.");
+    if (!api) return setNoBackend(true);
     if (!url.trim()) return setError("Hãy dán link video.");
     const d = detect(url.trim());
     if (d && d !== platform) setPlatform(d);
@@ -234,82 +248,120 @@ export default function Home() {
     else if (job.status === "done") statusText = `Hoàn tất: ${job.filename} (${fmtSize(job.filesize)})`;
   }
 
+  const Err = ({ text }: { text: string }) => (
+    <div className="alert error"><Icon.alert /><div>{text}</div></div>
+  );
+
   return (
-    <main className="wrap">
-      <h1>Tải Video</h1>
-      <p className="sub">TikTok · Facebook · YouTube. Chất lượng cao nhất: MP4 4K, 2K, MP3.</p>
-
-      {cfg?.notice && <div className="notice">{cfg.notice}</div>}
-
-      <div className="card">
-        <div className="tabs">
-          {PLATFORMS.map((p) => (
-            <button key={p.key} className="tab" data-p={p.key} data-active={platform === p.key}
-              disabled={!enabled(p.key)} onClick={() => { setPlatform(p.key); reset(); }}>
-              {p.label}
-            </button>
-          ))}
+    <>
+      <Background />
+      <main className="wrap">
+        <div className="topbar">
+          <ThemeToggle />
+          <a className="pill" href="/admin"><Icon.user /> Đăng nhập</a>
         </div>
-        <div className="row">
-          <input type="url" inputMode="url" placeholder={current.hint} value={url}
-            onChange={(e) => onUrlChange(e.target.value)} onKeyDown={(e) => e.key === "Enter" && getInfo()} />
-          <button className="btn secondary" onClick={paste}>Dán</button>
-        </div>
-        <button className="btn full" onClick={getInfo} disabled={loading || busy || cfg?.maintenance || !enabled(platform)}>
-          {loading ? "Đang lấy thông tin..." : "Tải video"}
-        </button>
-        {error && <div className="error">{error}</div>}
-      </div>
 
-      {info && (
-        <div className="card">
-          <div className="info">
-            {info.thumbnail && <img src={info.thumbnail} alt="" referrerPolicy="no-referrer" />}
-            <div>
-              <h2>{info.title}</h2>
-              <div className="meta">
-                {[info.uploader, fmtDuration(info.duration), info.maxHeight ? `Gốc tối đa ${info.maxHeight}p` : ""].filter(Boolean).join(" · ")}
+        <header className="hero">
+          <div className="appicon"><Icon.download /></div>
+          <h1>Tải Video Đa Nền Tảng <span className="by">By DucAnhIT</span></h1>
+          <p className="sub">TikTok · Facebook · YouTube. Chất lượng cao nhất: MP4 4K, 2K, MP3.</p>
+          <span className="badge">Không Quảng Cáo</span>
+        </header>
+
+        {cfg?.notice && <div className="alert warn" style={{ marginTop: 0, marginBottom: 16 }}><Icon.alert /><div>{cfg.notice}</div></div>}
+
+        <section className="card">
+          <div className="platforms" role="tablist">
+            {PLATFORMS.map((p) => {
+              const I = Icon[p.key];
+              return (
+                <button key={p.key} className="tab" role="tab" data-p={p.key} data-active={platform === p.key} aria-selected={platform === p.key}
+                  disabled={!enabled(p.key)} onClick={() => { setPlatform(p.key); reset(); }}>
+                  <I />{p.label}
+                </button>
+              );
+            })}
+          </div>
+          <div className="field">
+            <Icon.link />
+            <input type="url" inputMode="url" placeholder={current.hint} value={url} aria-label="Link video"
+              onChange={(e) => onUrlChange(e.target.value)} onKeyDown={(e) => e.key === "Enter" && getInfo()} />
+            {url ? <button className="paste" onClick={() => { setUrl(""); reset(); }}>Xoá</button>
+              : <button className="paste" onClick={paste}>Dán</button>}
+          </div>
+          <button className="btn full" onClick={getInfo} disabled={loading || busy || cfg?.maintenance || !enabled(platform)}>
+            {loading ? <><span className="spin" /> Đang lấy thông tin...</> : <><Icon.download /> Tải video</>}
+          </button>
+          {noBackend && (
+            <div className="alert warn">
+              <Icon.alert />
+              <div>
+                <b>Máy chủ tải chưa sẵn sàng</b>
+                Trang web đã chạy nhưng chưa được nối với máy chủ tải video. Nếu bạn là quản trị viên, hãy đăng nhập
+                và nhập "Địa chỉ máy chủ tải" trong phần Cài đặt chung.
+                <div><a className="btn small" href="/admin"><Icon.user /> Đăng nhập quản trị</a></div>
               </div>
             </div>
-          </div>
-          {info.tooLong && <div className="error">Video quá dài so với giới hạn của hệ thống.</div>}
-          {info.maxHeight > 0 && info.maxHeight < 2160 && (
-            <p className="hint">Video gốc chỉ có tới {info.maxHeight}p nên file 4K/2K sẽ ở mức cao nhất mà video có.</p>
           )}
-          <div className="formats">
-            {info.options.map((o) => (
-              <button key={o.key} className="fmt" disabled={busy || info.tooLong || (o.key === "mp3" && !info.hasAudio)} onClick={() => start(o.key)}>
-                <b>{cfg?.formats?.[o.key]?.label || o.label}</b>
-                <span>{FORMAT_DESC[o.key]}</span>
-              </button>
-            ))}
-          </div>
+          {error && <Err text={error} />}
+        </section>
 
-          {job && job.status !== "error" && (
-            <>
-              <div className="bar"><div style={{ width: `${job.status === "processing" || job.status === "done" ? 100 : job.progress}%` }} /></div>
-              <div className="meta">{statusText}</div>
-            </>
-          )}
+        {info && (
+          <section className="card">
+            <div className="info">
+              {info.thumbnail && <img src={info.thumbnail} alt="" referrerPolicy="no-referrer" />}
+              <div style={{ minWidth: 0 }}>
+                <h2>{info.title}</h2>
+                <div className="meta">{info.uploader}</div>
+                <div className="chips">
+                  {info.duration > 0 && <span className="chip">{fmtDuration(info.duration)}</span>}
+                  {info.maxHeight > 0 && <span className="chip">Gốc {info.maxHeight}p</span>}
+                </div>
+              </div>
+            </div>
+            {info.tooLong && <Err text="Video quá dài so với giới hạn của hệ thống." />}
+            {info.maxHeight > 0 && info.maxHeight < 2160 && (
+              <p className="hint">Video gốc chỉ có tới {info.maxHeight}p nên file 4K/2K sẽ ở mức cao nhất mà video có.</p>
+            )}
+            <div className="list">
+              {info.options.map((o) => {
+                const st = FORMAT_STYLE[o.key];
+                return (
+                  <button key={o.key} className="row-item" disabled={busy || info.tooLong || (o.key === "mp3" && !info.hasAudio)} onClick={() => start(o.key)}>
+                    <span className="ico" style={{ background: st.color }}><st.icon /></span>
+                    <span><b>{cfg?.formats?.[o.key]?.label || o.label}</b><span>{FORMAT_DESC[o.key]}</span></span>
+                    {jobFmt === o.key && busy ? <span className="spin" style={{ marginLeft: "auto", borderColor: "var(--fill2)", borderTopColor: "#af52de" }} /> : <Icon.chev />}
+                  </button>
+                );
+              })}
+            </div>
 
-          {prepPct !== null && <div className="meta" style={{ marginTop: 8 }}>Đang chuẩn bị để lưu vào máy: {prepPct}%</div>}
+            {job && job.status !== "error" && (
+              <>
+                <div className="bar"><div style={{ width: `${job.status === "processing" || job.status === "done" ? 100 : job.progress}%` }} /></div>
+                <div className="meta">{statusText}</div>
+              </>
+            )}
 
-          {savedFile && (
-            <>
-              <button className="btn full" onClick={saveToPhotos}>
-                {savedFile.type.startsWith("video") ? "Lưu vào Thư viện ảnh" : "Lưu file MP3"}
-              </button>
-              <button className="btn secondary full" onClick={() => job && directDownload(job)}>Tải file trực tiếp</button>
-            </>
-          )}
-          {job?.status === "done" && !savedFile && prepPct === null && (
-            <button className="btn secondary full" onClick={() => directDownload(job)}>Tải lại file</button>
-          )}
-          {doneMsg && <div className="ok">{doneMsg}</div>}
-        </div>
-      )}
+            {prepPct !== null && <div className="meta" style={{ marginTop: 8 }}>Đang chuẩn bị để lưu vào máy: {prepPct}%</div>}
 
-      <p className="foot">Chỉ tải nội dung bạn có quyền sử dụng. File được xóa khỏi máy chủ sau 30 phút.</p>
-    </main>
+            {savedFile && (
+              <>
+                <button className="btn green full" onClick={saveToPhotos}>
+                  <Icon.photo /> {savedFile.type.startsWith("video") ? "Lưu vào Thư viện ảnh" : "Lưu file MP3"}
+                </button>
+                <button className="btn secondary full" onClick={() => job && directDownload(job)}>Tải file trực tiếp</button>
+              </>
+            )}
+            {job?.status === "done" && !savedFile && prepPct === null && (
+              <button className="btn secondary full" onClick={() => directDownload(job)}>Tải lại file</button>
+            )}
+            {doneMsg && <div className="alert ok"><Icon.check /><div>{doneMsg}</div></div>}
+          </section>
+        )}
+
+        <p className="foot">Chỉ tải nội dung bạn có quyền sử dụng.<br />File được xoá khỏi máy chủ sau 30 phút.</p>
+      </main>
+    </>
   );
 }

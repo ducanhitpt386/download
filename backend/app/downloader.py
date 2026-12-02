@@ -67,12 +67,32 @@ def validate(url: str, platform: str) -> str:
 
 def _base_args(platform: str, workdir: str) -> list[str]:
     cfg = store.get()
+    pcfg = cfg["platforms"].get(platform, {})
     args = [sys.executable, "-m", "yt_dlp", "--no-playlist", "--no-warnings", "--ignore-config"]
-    if cfg.get("proxy"):
-        args += ["--proxy", cfg["proxy"]]
+    proxy = pcfg.get("proxy") or cfg.get("proxy")
+    if proxy:
+        args += ["--proxy", proxy]
     if cfg.get("userAgent"):
         args += ["--user-agent", cfg["userAgent"]]
-    pcfg = cfg["platforms"].get(platform, {})
+    if cfg.get("forceIpv4"):
+        args += ["--force-ipv4"]
+    if cfg.get("retries"):
+        args += ["--retries", str(int(cfg["retries"])), "--extractor-retries", str(int(cfg["retries"]))]
+    if cfg.get("sleepRequests"):
+        args += ["--sleep-requests", str(cfg["sleepRequests"])]
+    if cfg.get("geoBypassCountry"):
+        args += ["--xff", str(cfg["geoBypassCountry"]).upper()]
+    impersonate = pcfg.get("impersonate") or cfg.get("impersonate")
+    if impersonate:
+        args += ["--impersonate", impersonate]
+    if platform == "youtube":
+        yt = []
+        if pcfg.get("playerClient"):
+            yt.append("player_client=" + pcfg["playerClient"].replace(" ", ""))
+        if pcfg.get("poToken"):
+            yt.append("po_token=" + pcfg["poToken"].strip())
+        if yt:
+            args += ["--extractor-args", "youtube:" + ";".join(yt)]
     cookies = (pcfg.get("cookies") or "").strip()
     if cookies:
         path = os.path.join(workdir, "cookies.txt")
@@ -86,16 +106,49 @@ def _base_args(platform: str, workdir: str) -> list[str]:
     return args
 
 
+# (từ khoá trong lỗi, giải thích, cách sửa)
+ERROR_HINTS = [
+    (("unable to connect to proxy", "tunnel connection failed", "proxyerror", "proxy error"), "Máy chủ không kết nối được qua proxy, hoặc mạng ra ngoài bị chặn.",
+     "Kiểm tra lại Proxy (đúng địa chỉ, tài khoản, còn hạn), hoặc xoá Proxy để chạy trực tiếp."),
+    (("sign in to confirm", "not a bot"), "YouTube chặn IP máy chủ, nghi là bot.",
+     "Dán cookies YouTube (tài khoản phụ) trong mục YouTube, hoặc đặt Proxy dân dụng, hoặc thử Player client = tv,web_safari."),
+    (("po token", "po_token", "gvs"), "YouTube yêu cầu PO Token.",
+     "Bấm Cập nhật yt-dlp (kênh nightly), hoặc dán PO Token / cookies trong mục YouTube."),
+    (("signature", "nsig", "n challenge", "javascript runtime", "js runtime", "deno"), "Không giải được mã chữ ký YouTube (YouTube vừa đổi script).",
+     "Bấm Cập nhật yt-dlp. Nếu vẫn lỗi, đổi kênh sang nightly rồi cập nhật lại."),
+    (("http error 429", "too many requests", "rate"), "Bị giới hạn số lượt truy cập (429).",
+     "Đặt Proxy, tăng Nghỉ giữa các yêu cầu, hoặc dán cookies."),
+    (("http error 403", "forbidden"), "Bị từ chối truy cập (403).",
+     "Cập nhật yt-dlp, bật Giả lập trình duyệt (impersonate = chrome), hoặc dán cookies."),
+    (("private", "login required", "log in", "login", "registered users", "cookies"), "Video riêng tư hoặc cần đăng nhập.",
+     "Dán cookies của tài khoản xem được video này."),
+    (("not available in your country", "geo", "region"), "Video bị chặn theo quốc gia.",
+     "Đặt Proxy ở quốc gia được xem, hoặc điền Quốc gia giả lập."),
+    (("unsupported url",), "Link không được hỗ trợ.", "Kiểm tra lại link (phải là link video cụ thể)."),
+    (("unable to extract", "cannot parse", "no video formats", "keyerror", "jsondecodeerror"), "Trang đã đổi cấu trúc, yt-dlp chưa đọc được.",
+     "Bấm Cập nhật yt-dlp (thử cả nightly). Với Facebook/TikTok, dán cookies thường giúp được."),
+    (("timed out", "timeout", "connection", "resolve", "network is unreachable"), "Lỗi mạng từ máy chủ đến nền tảng.",
+     "Thử lại, bật Chỉ dùng IPv4, hoặc đặt Proxy."),
+    (("ffmpeg",), "Thiếu hoặc lỗi ffmpeg trên máy chủ.", "Deploy lại backend bằng Dockerfile có sẵn."),
+]
+
+
+def diagnose_error(stderr: str) -> dict:
+    # Chỉ xét dòng lỗi/cảnh báo, tránh nhầm với nội dung nhật ký chi tiết (-v).
+    important = [l for l in stderr.splitlines() if "ERROR" in l or "WARNING" in l]
+    low = ("\n".join(important) if important else stderr).lower()
+    for keys, reason, fix in ERROR_HINTS:
+        if any(k in low for k in keys):
+            return {"reason": reason, "fix": fix}
+    return {"reason": "Lỗi chưa phân loại.", "fix": "Bấm Cập nhật yt-dlp rồi thử lại; xem nhật ký bên dưới để biết chi tiết."}
+
+
 def _clean_error(stderr: str) -> str:
     lines = [l for l in stderr.strip().splitlines() if "ERROR" in l] or stderr.strip().splitlines()[-1:]
     msg = (lines[-1] if lines else "Lỗi không xác định").replace("ERROR: ", "")
-    low = msg.lower()
-    if "sign in to confirm" in low or "not a bot" in low:
-        return "YouTube đang chặn máy chủ (yêu cầu đăng nhập). Admin cần thêm cookies YouTube trong trang quản trị."
-    if "private" in low or "login" in low or "log in" in low:
-        return "Video riêng tư hoặc cần đăng nhập. Admin có thể thêm cookies cho nền tảng này."
-    if "unsupported url" in low:
-        return "Link không được hỗ trợ."
+    hint = diagnose_error(stderr)
+    if hint["reason"] != "Lỗi chưa phân loại.":
+        return f"{hint['reason']} Admin có thể vào trang quản trị > Chẩn đoán lỗi để sửa."
     return msg[:400]
 
 

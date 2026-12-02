@@ -44,7 +44,10 @@ const CONFIG_KEY = "vd:config";
 
 export async function getConfig(): Promise<AppConfig> {
   const saved = await kvGet<Partial<AppConfig>>(CONFIG_KEY);
-  return mergeConfig(DEFAULT_CONFIG, saved);
+  const cfg = mergeConfig(DEFAULT_CONFIG, saved);
+  // Có thể đặt sẵn địa chỉ backend bằng biến môi trường BACKEND_URL trên Vercel.
+  if (!cfg.backendUrl) cfg.backendUrl = (process.env.BACKEND_URL || "").replace(/\/+$/, "");
+  return cfg;
 }
 
 export async function saveConfig(cfg: AppConfig): Promise<void> {

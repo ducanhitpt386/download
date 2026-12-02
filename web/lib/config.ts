@@ -7,6 +7,14 @@ export interface PlatformConfig {
   cookies: string;
   /** Tham số yt-dlp thêm riêng cho nền tảng, vd ["--extractor-args", "youtube:player_client=web"] */
   args: string[];
+  /** Proxy riêng cho nền tảng (ưu tiên hơn proxy chung). */
+  proxy: string;
+  /** Giả lập trình duyệt (--impersonate), vd "chrome". */
+  impersonate: string;
+  /** Chỉ YouTube: danh sách player client, vd "tv,web_safari". */
+  playerClient?: string;
+  /** Chỉ YouTube: PO Token, vd "web.gvs+XXXX". */
+  poToken?: string;
 }
 
 export interface FormatConfig {
@@ -24,6 +32,11 @@ export interface AppConfig {
   proxy: string;
   userAgent: string;
   globalArgs: string[];
+  forceIpv4: boolean;
+  retries: number;
+  sleepRequests: number;
+  impersonate: string;
+  geoBypassCountry: string;
   ytdlpChannel: "stable" | "nightly";
   ytdlpUpdateToken: number;
   mp3Bitrate: string;
@@ -32,20 +45,25 @@ export interface AppConfig {
 }
 
 export const DEFAULT_CONFIG: AppConfig = {
-  backendUrl: process.env.NEXT_PUBLIC_BACKEND_URL || "",
+  backendUrl: "",
   notice: "",
   maintenance: false,
   maxDurationSeconds: 3 * 60 * 60,
   proxy: "",
   userAgent: "",
   globalArgs: [],
+  forceIpv4: false,
+  retries: 3,
+  sleepRequests: 0,
+  impersonate: "",
+  geoBypassCountry: "",
   ytdlpChannel: "stable",
   ytdlpUpdateToken: 0,
   mp3Bitrate: "320",
   platforms: {
-    youtube: { enabled: true, cookies: "", args: [] },
-    tiktok: { enabled: true, cookies: "", args: [] },
-    facebook: { enabled: true, cookies: "", args: [] },
+    youtube: { enabled: true, cookies: "", args: [], proxy: "", impersonate: "", playerClient: "", poToken: "" },
+    tiktok: { enabled: true, cookies: "", args: [], proxy: "", impersonate: "" },
+    facebook: { enabled: true, cookies: "", args: [], proxy: "", impersonate: "" },
   },
   formats: {
     "4k": { label: "MP4 4K có tiếng", format: "bv*+ba/b", sort: ["res:2160", "vcodec:h264", "acodec:aac"] },
