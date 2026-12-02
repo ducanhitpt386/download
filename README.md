@@ -89,8 +89,9 @@ Máy chủ tải tự xử lý, người dùng không phải làm gì:
 2. **Cloudflare WARP**: máy chủ tải tự tạo một kết nối WARP miễn phí (đổi sang IP của Cloudflare) và dùng làm đường dự phòng.
 3. **PO Token tự động**: chạy sẵn bộ tạo PO Token (bgutil), yt-dlp tự lấy token để YouTube tin là trình duyệt thật.
 4. **Nhớ cách chạy được**: lần sau thử cách đó trước nên nhanh hơn.
-5. **Máy chủ dự phòng cobalt** (không bắt buộc): nếu mọi cách đều thất bại, tải qua cobalt. Điền địa chỉ trong admin, mục Vượt chặn.
-6. **Cookies** (tắt mặc định): chỉ là phương án cuối cùng, phải bật trong admin, và chỉ dùng cookies của tài khoản phụ.
+5. **Dự phòng Invidious** (bật sẵn): nếu YouTube chặn hết, máy chủ tải nhờ các máy chủ Invidious công khai (IP khác) lấy video, rồi vẫn ghép 4K/MP3 như thường. Danh sách máy chủ tự cập nhật từ api.invidious.io.
+6. **Máy chủ dự phòng cobalt** (không bắt buộc): nếu mọi cách đều thất bại, tải qua cobalt. Điền địa chỉ trong admin, mục Vượt chặn.
+7. **Cookies** (tắt mặc định): chỉ là phương án cuối cùng, phải bật trong admin, và chỉ dùng cookies của tài khoản phụ.
 
 Tất cả có sẵn trong Dockerfile. Chỉ cần deploy lại máy chủ tải trên Render (Manual Deploy > Deploy latest commit, hoặc Clear build cache & deploy).
 Vào admin, bấm **Chẩn đoán lỗi**: hai dòng "Cloudflare WARP" và "Bộ tạo PO Token YouTube" phải có dấu ✓.

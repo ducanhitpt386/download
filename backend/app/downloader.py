@@ -18,13 +18,13 @@ import uuid
 from dataclasses import dataclass, field
 from urllib.parse import urlparse
 
-from . import bypass
+from . import bypass, invidious
 from .config import store
 
 MAX_PARALLEL_JOBS = int(os.getenv("MAX_PARALLEL_JOBS", "2"))
 JOB_TTL_SECONDS = int(os.getenv("JOB_TTL_SECONDS", str(30 * 60)))
 JOB_TIMEOUT_SECONDS = int(os.getenv("JOB_TIMEOUT_SECONDS", str(60 * 60)))
-INFO_BUDGET_SECONDS = int(os.getenv("INFO_BUDGET_SECONDS", "100"))
+INFO_BUDGET_SECONDS = int(os.getenv("INFO_BUDGET_SECONDS", "75"))
 
 PLATFORM_HOSTS = {
     "youtube": ("youtube.com", "youtu.be", "youtube-nocookie.com"),
@@ -186,6 +186,7 @@ def _try_info(url: str, platform: str, deadline: float) -> tuple[dict | None, st
 
 
 _info_cache: dict[str, tuple[float, dict]] = {}
+_inv_cache: dict[str, tuple[float, str, dict]] = {}  # link -> (lúc lấy, máy chủ Invidious, dữ liệu)
 INFO_CACHE_SECONDS = 10 * 60
 
 
@@ -205,6 +206,12 @@ def get_info(url: str, platform: str) -> dict:
 def _get_info(url: str, platform: str) -> dict:
     cfg = store.get()
     data, err, _ = _try_info(url, platform, time.time() + INFO_BUDGET_SECONDS)
+    if data is None and platform == "youtube" and cfg.get("invidiousEnabled", True) and bypass.retryable(err):
+        # Dự phòng 1: nhờ máy chủ Invidious (IP khác) lấy video.
+        res = invidious.fetch(url, cfg, time.time() + 40)
+        if res:
+            _inv_cache[url] = (time.time(), res[0], res[1])
+            data = invidious.to_info(*res)
     if data is None:
         if bypass.cobalt_enabled(cfg) and bypass.retryable(err):
             # Dự phòng: tải qua cobalt, chỉ lấy tiêu đề/ảnh bìa bằng oEmbed.
@@ -231,7 +238,7 @@ def _get_info(url: str, platform: str) -> dict:
         "maxHeight": max_h,
         "hasAudio": has_audio,
         "tooLong": bool(duration and duration > cfg.get("maxDurationSeconds", 10**9)),
-        "viaFallback": bool(data.get("viaFallback")),
+        "viaFallback": bool(data.get("viaFallback") or data.get("viaInvidious")),
         "options": _options(cfg, max_h, has_audio),
     }
 
@@ -344,7 +351,7 @@ def _download(job: Job) -> None:
     job.status = "downloading"
 
     last_err = ""
-    if not bypass.needs_cobalt(job.url):
+    if not bypass.needs_cobalt(job.url) and job.url not in _inv_cache:
         first = bypass.strategy_for(job.url)
         plan = bypass.strategies(job.platform, cfg)
         if first:
@@ -370,6 +377,26 @@ def _download(job: Job) -> None:
                 return _finish(job, out_dir)
             if job.error or not bypass.retryable(last_err):
                 break
+
+    if job.platform == "youtube" and cfg.get("invidiousEnabled", True) and not job.error and (not last_err or bypass.retryable(last_err)):
+        hit = _inv_cache.get(job.url)
+        res = (hit[1], hit[2]) if hit and time.time() - hit[0] < 3 * 3600 else invidious.fetch(job.url, cfg, time.time() + 40)
+        if res:
+            job.note = "Đang tải qua máy chủ dự phòng..."
+            job.status = "downloading"
+            shutil.rmtree(out_dir, ignore_errors=True)
+            os.makedirs(out_dir, exist_ok=True)
+
+            def inv_prog(n: int, speed: str) -> None:
+                job.downloaded, job.speed, job.note = n, speed, ""
+
+            try:
+                invidious.download(res[0], res[1], job.fmt, cfg, out_dir, inv_prog)
+                job.note = ""
+                return _finish(job, out_dir)
+            except Exception as e:  # noqa: BLE001
+                _inv_cache.pop(job.url, None)
+                last_err = last_err or f"ERROR: {e}"
 
     if bypass.cobalt_enabled(cfg) and not job.error and (not last_err or bypass.retryable(last_err)):
         job.note = "Đang tải qua máy chủ dự phòng..."

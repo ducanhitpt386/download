@@ -37,6 +37,10 @@ DEFAULT_CONFIG: dict = {
     "maxAttempts": 8,
     "youtubeClients": ["default", "tv_simply", "tv,web_safari", "android_vr", "mweb", "web_embedded"],
     "useCookies": False,
+    "invidiousEnabled": True,
+    "invidiousAuto": True,
+    "invidiousInstances": [],
+    "invidiousMaxTries": 6,
     "cobaltUrl": "",
     "cobaltKey": "",
     "ytdlpChannel": "stable",  # stable | nightly

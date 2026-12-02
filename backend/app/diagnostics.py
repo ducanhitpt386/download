@@ -66,6 +66,12 @@ def system_checks() -> list[dict]:
     pot = bypass.pot_available()
     checks.append(_check("Bộ tạo PO Token YouTube", pot, "Đang chạy" if pot else "Không chạy.",
                          "" if pot else "Deploy backend bằng Dockerfile mới (ENABLE_POT=1)."))
+    if cfg.get("invidiousEnabled", True):
+        from . import invidious
+
+        lst = invidious.instances(cfg)
+        checks.append(_check("Dự phòng YouTube (Invidious)", bool(lst), f"{len(lst)} máy chủ sẵn sàng để thử" if lst else "Không tìm được máy chủ Invidious nào.",
+                             "" if lst else "Điền địa chỉ máy chủ Invidious trong Nâng cao > Vượt chặn."))
     if cfg.get("cobaltUrl"):
         try:
             r = httpx.get(cfg["cobaltUrl"].rstrip("/") + "/", timeout=10)
@@ -123,6 +129,19 @@ def test_url(url: str) -> dict:
         heights = [f.get("height") or 0 for f in data.get("formats") or [] if (f.get("vcodec") or "none") != "none"]
         return {"ok": True, "platform": platform, "title": data.get("title"), "maxHeight": max(heights) if heights else 0,
                 "formats": len(data.get("formats") or []), "seconds": secs, "attempts": attempts, "log": ""}
+    cfg = store.get()
+    if platform == "youtube" and cfg.get("invidiousEnabled", True):
+        from . import invidious
+
+        res = invidious.fetch(url, cfg, time.time() + 40)
+        if res:
+            info = invidious.to_info(*res)
+            hs = [f["height"] for f in info["formats"] if f["height"]]
+            attempts.append({"strategy": f"Invidious {res[0]}", "ok": True})
+            return {"ok": True, "platform": platform, "title": info.get("title"), "maxHeight": max(hs) if hs else 0,
+                    "formats": len(info["formats"]), "seconds": round(time.time() - t, 1), "attempts": attempts,
+                    "log": "", "note": "YouTube chặn máy chủ, nhưng người dùng vẫn tải được qua máy chủ dự phòng Invidious."}
+        attempts.append({"strategy": "Invidious", "ok": False, "reason": "Không máy chủ Invidious nào trả được video"})
     lines = [l for l in err.splitlines() if "cookie" not in l.lower() and "proxy" not in l.lower()]
     out = {"ok": False, "platform": platform, "seconds": secs, **downloader.diagnose_error(err),
            "attempts": attempts, "log": "\n".join(lines[-30:])}

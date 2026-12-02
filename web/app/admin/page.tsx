@@ -12,7 +12,7 @@ const lines = (s: string) => s.split("\n").map((l) => l.trim()).filter(Boolean);
 
 type Check = { name: string; ok: boolean; detail: string; fix?: string };
 type Attempt = { strategy: string; ok: boolean; reason?: string };
-type Test = { attempts?: Attempt[]; ok: boolean; platform?: string; title?: string; maxHeight?: number; formats?: number; seconds?: number; reason?: string; fix?: string; log?: string };
+type Test = { note?: string; attempts?: Attempt[]; ok: boolean; platform?: string; title?: string; maxHeight?: number; formats?: number; seconds?: number; reason?: string; fix?: string; log?: string };
 
 function Switch({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
   return (
@@ -245,7 +245,7 @@ export default function Admin() {
               {test.ok ? <Icon.check /> : <Icon.alert />}
               <div style={{ minWidth: 0 }}>
                 {test.ok ? (
-                  <><b>Link tải được</b>{test.title} · tối đa {test.maxHeight}p · {test.seconds}s</>
+                  <><b>Link tải được</b>{test.title} · tối đa {test.maxHeight}p · {test.seconds}s{test.note && <div style={{ marginTop: 4 }}>{test.note}</div>}</>
                 ) : (
                   <><b>{test.reason}</b>Cách sửa: {test.fix}</>
                 )}
@@ -320,6 +320,7 @@ export default function Admin() {
           <Switch label="Tải nhanh (nhiều luồng song song)" checked={cfg.fastDownload} onChange={(v) => set({ fastDownload: v })} />
           <Switch label="Tự vượt chặn khi bị chặn" checked={cfg.autoBypass} onChange={(v) => set({ autoBypass: v })} />
           <Switch label="Dùng mạng Cloudflare WARP" checked={cfg.useWarp} onChange={(v) => set({ useWarp: v })} />
+          <Switch label="Dự phòng YouTube qua Invidious" checked={cfg.invidiousEnabled} onChange={(v) => set({ invidiousEnabled: v })} />
           <Switch label="Bảo trì (tạm dừng tải)" checked={cfg.maintenance} onChange={(v) => set({ maintenance: v })} />
         </section>
 
@@ -378,6 +379,10 @@ export default function Admin() {
             <label>Kiểu client YouTube để thử (mỗi dòng một kiểu)</label>
             <textarea value={cfg.youtubeClients.join("\n")} onChange={(e) => set({ youtubeClients: lines(e.target.value) })} />
             <button className="btn ghost small" style={{ paddingLeft: 2 }} onClick={() => set({ youtubeClients: defaults.youtubeClients })}>Về mặc định</button>
+            <label>Máy chủ Invidious (mỗi dòng một địa chỉ)</label>
+            <textarea value={cfg.invidiousInstances.join("\n")} placeholder={"https://inv.nadeko.net\nhttps://invidious.nerdvpn.de"} onChange={(e) => set({ invidiousInstances: lines(e.target.value) })} />
+            <Switch label="Tự tìm thêm máy chủ Invidious đang hoạt động" checked={cfg.invidiousAuto} onChange={(v) => set({ invidiousAuto: v })} />
+            <p className="hint">Khi YouTube chặn máy chủ tải, hệ thống nhờ máy chủ Invidious (IP khác) lấy video, rồi ghép 4K/MP3 như thường. Danh sách tự cập nhật từ api.invidious.io.</p>
             <label>Máy chủ dự phòng cobalt</label>
             <input value={cfg.cobaltUrl} placeholder="https://cobalt.ten-ban.com (để trống nếu không dùng)" inputMode="url" onChange={(e) => set({ cobaltUrl: e.target.value })} />
             <input style={{ marginTop: 8 }} value={cfg.cobaltKey} placeholder="API key cobalt (nếu có)" onChange={(e) => set({ cobaltKey: e.target.value })} />

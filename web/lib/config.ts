@@ -69,6 +69,12 @@ export interface AppConfig {
   maxAttempts: number;
   /** Danh sách player client YouTube để thử lần lượt. */
   youtubeClients: string[];
+  /** Dự phòng YouTube qua máy chủ Invidious công khai. */
+  invidiousEnabled: boolean;
+  /** Tự lấy danh sách máy chủ Invidious từ api.invidious.io. */
+  invidiousAuto: boolean;
+  invidiousInstances: string[];
+  invidiousMaxTries: number;
   /** Máy chủ dự phòng cobalt (tuỳ chọn), vd https://cobalt.example.com */
   cobaltUrl: string;
   cobaltKey: string;
@@ -102,6 +108,10 @@ export const DEFAULT_CONFIG: AppConfig = {
   tryDirect: true,
   maxAttempts: 8,
   youtubeClients: ["default", "tv_simply", "tv,web_safari", "android_vr", "mweb", "web_embedded"],
+  invidiousEnabled: true,
+  invidiousAuto: true,
+  invidiousInstances: [],
+  invidiousMaxTries: 6,
   cobaltUrl: "",
   cobaltKey: "",
   useCookies: false,
