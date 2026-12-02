@@ -1,0 +1,15 @@
+# Blueprint để tạo backend trên Render bằng 1 cú nhấp (New > Blueprint).
+services:
+  - type: web
+    name: video-downloader-backend
+    runtime: docker
+    rootDir: backend
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: CONFIG_URL
+        sync: false # https://<ten-app>.vercel.app/api/internal/config
+      - key: BACKEND_SECRET
+        sync: false # giống hệt BACKEND_SECRET trên Vercel
+      - key: ALLOWED_ORIGINS
+        sync: false # https://<ten-app>.vercel.app
