@@ -47,7 +47,7 @@ DEFAULT_CONFIG: dict = {
     "ytdlpUpdateToken": 0,
     "mp3Bitrate": "320",
     "platforms": {
-        "youtube": {"enabled": True, "cookies": "", "args": [], "proxy": "", "impersonate": "", "playerClient": "", "poToken": ""},
+        "youtube": {"enabled": True, "cookies": "", "args": [], "proxy": "", "impersonate": "", "playerClient": "", "poToken": "", "maxHeight": 0},
         "tiktok": {"enabled": True, "cookies": "", "args": [], "proxy": "", "impersonate": ""},
         "facebook": {"enabled": True, "cookies": "", "args": [], "proxy": "", "impersonate": ""},
     },
@@ -137,3 +137,19 @@ class ConfigStore:
 
 
 store = ConfigStore()
+
+
+def report_usage(platform: str, route: str, nbytes: int) -> None:
+    """Báo dung lượng đã tải qua proxy về trang admin (để theo dõi chi phí proxy)."""
+    if not CONFIG_URL or not nbytes:
+        return
+    url = CONFIG_URL.replace("/api/internal/config", "/api/internal/usage")
+
+    def send() -> None:
+        try:
+            httpx.post(url, json={"platform": platform, "route": route, "bytes": int(nbytes)},
+                       headers={"x-backend-secret": BACKEND_SECRET}, timeout=10)
+        except Exception:  # noqa: BLE001
+            pass
+
+    threading.Thread(target=send, daemon=True).start()

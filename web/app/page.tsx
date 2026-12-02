@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Background, Icon, ThemeToggle } from "./ui";
-import { DEFAULT_TEXTS, type SiteTexts } from "@/lib/config";
+import { Background, Icon, InstallPrompt, Logo, ThemeToggle } from "./ui";
+import { DEFAULT_TEXTS, DEFAULT_YOUTUBE_SITE, type SiteTexts, type YoutubeSite } from "@/lib/config";
 
 type Platform = "tiktok" | "facebook" | "youtube";
 type FormatKey = "4k" | "4k_noaudio" | "2k" | "mp3";
@@ -30,6 +30,7 @@ const FORMAT_DESC: Record<FormatKey, string> = {
 interface PublicConfig {
   backendUrl: string;
   texts?: SiteTexts;
+  youtubeSite?: YoutubeSite;
   notice: string;
   maintenance: boolean;
   platforms: Record<string, { enabled: boolean }>;
@@ -104,6 +105,8 @@ export default function Home() {
   const [doneMsg, setDoneMsg] = useState("");
   const [noBackend, setNoBackend] = useState(false);
   const [waking, setWaking] = useState(false);
+  const [embed, setEmbed] = useState(false);
+  const [ytMsg, setYtMsg] = useState("");
   const pollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -120,13 +123,14 @@ export default function Home() {
 
   const api = cfg?.backendUrl || "";
   const tx: SiteTexts = { ...DEFAULT_TEXTS, ...(cfg?.texts || {}) };
+  const yt: YoutubeSite = { ...DEFAULT_YOUTUBE_SITE, ...(cfg?.youtubeSite || {}) };
 
   useEffect(() => {
     document.title = [tx.title, tx.by].filter(Boolean).join(" ");
   }, [tx.title, tx.by]);
 
   const reset = () => {
-    setNoBackend(false); setInfo(null); setJob(null); setJobFmt(null); setSavedFile(null); setPrepPct(null); setError(""); setDoneMsg("");
+    setNoBackend(false); setEmbed(false); setYtMsg(""); setInfo(null); setJob(null); setJobFmt(null); setSavedFile(null); setPrepPct(null); setError(""); setDoneMsg("");
     if (pollRef.current) clearTimeout(pollRef.current);
   };
 
@@ -176,7 +180,25 @@ export default function Home() {
     return data;
   };
 
+  /** YouTube: chép link người dùng đã dán rồi mở trang tải bên ngoài. */
+  const openYoutube = () => {
+    reset();
+    const link = url.trim();
+    if (link) navigator.clipboard?.writeText(link).catch(() => {});
+    if (yt.mode === "embed") {
+      setEmbed(true);
+      if (link) setYtMsg("Đã chép link. Bấm vào ô nhập link ở khung bên dưới rồi chọn Dán.");
+    } else {
+      window.open(yt.url, "_blank", "noopener,noreferrer");
+      setYtMsg(link ? "Đã chép link và mở trang tải YouTube trong tab mới. Bấm vào ô nhập link ở trang đó rồi chọn Dán." : "Đã mở trang tải YouTube trong tab mới.");
+    }
+  };
+
   const getInfo = async () => {
+    if (platform === "youtube" || detect(url.trim()) === "youtube") {
+      setPlatform("youtube");
+      return openYoutube();
+    }
     reset();
     if (!api) return setNoBackend(true);
     if (!url.trim()) return setError("Hãy dán link video.");
@@ -279,7 +301,8 @@ export default function Home() {
   };
 
   const busy = !!job && job.status !== "done" && job.status !== "error";
-  const enabled = (p: Platform) => cfg?.platforms?.[p]?.enabled !== false;
+  const enabled = (p: Platform) => cfg?.platforms?.[p]?.enabled !== false && (p !== "youtube" || !!yt.url);
+  const isYt = platform === "youtube";
   const current = PLATFORMS.find((p) => p.key === platform)!;
 
   let statusText = "";
@@ -306,7 +329,7 @@ export default function Home() {
         </div>
 
         <header className="hero">
-          <div className="appicon"><Icon.download /></div>
+          <div className="appicon"><Logo /></div>
           <h1>{tx.title}{tx.by && <> <span className="by">{tx.by}</span></>}</h1>
           {tx.tagline && <p className="sub">{tx.tagline}</p>}
           {tx.badge && <span className="badge">{tx.badge}</span>}
@@ -326,6 +349,7 @@ export default function Home() {
               );
             })}
           </div>
+          {isYt && yt.text && <p className="hint" style={{ marginTop: 0, marginBottom: 10 }}>{yt.text}</p>}
           <div className="field">
             <Icon.link />
             <input type="url" inputMode="url" placeholder={current.hint} value={url} aria-label="Link video"
@@ -333,9 +357,16 @@ export default function Home() {
             {url ? <button className="paste" onClick={() => { setUrl(""); reset(); }}>Xoá</button>
               : <button className="paste" onClick={paste}>Dán</button>}
           </div>
+          {isYt ? (
+            <button className="btn full yt" onClick={openYoutube} disabled={!enabled("youtube")}>
+              <Icon.youtube /> Mở trang tải YouTube
+            </button>
+          ) : (
           <button className="btn full" onClick={getInfo} disabled={loading || busy || cfg?.maintenance || !enabled(platform)}>
             {waking ? <><span className="spin" /> Đang khởi động máy chủ tải (tối đa 1 phút)...</> : loading ? <><span className="spin" /> Đang lấy thông tin (có thể mất tới 1 phút)...</> : <><Icon.download /> Tải video</>}
           </button>
+          )}
+          {ytMsg && <div className="alert ok"><Icon.check /><div>{ytMsg}</div></div>}
           {noBackend && (
             <div className="alert warn">
               <Icon.alert />
@@ -349,6 +380,13 @@ export default function Home() {
           )}
           {error && <Err text={error} />}
         </section>
+
+        {isYt && embed && (
+          <section className="card embed">
+            <iframe src={yt.url} title="Tải YouTube" referrerPolicy="no-referrer" allow="clipboard-read; clipboard-write" />
+            <p className="hint">Khung trống hoặc báo lỗi? <a href={yt.url} target="_blank" rel="noopener noreferrer">Mở trong tab mới</a>.</p>
+          </section>
+        )}
 
         {info && (
           <section className="card">
@@ -403,6 +441,8 @@ export default function Home() {
             {doneMsg && <div className="alert ok"><Icon.check /><div>{doneMsg}</div></div>}
           </section>
         )}
+
+        <InstallPrompt />
 
         {tx.footer && <p className="foot" style={{ whiteSpace: "pre-line" }}>{tx.footer}</p>}
       </main>

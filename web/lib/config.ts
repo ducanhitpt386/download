@@ -15,6 +15,8 @@ export interface PlatformConfig {
   playerClient?: string;
   /** Chỉ YouTube: PO Token, vd "web.gvs+XXXX". */
   poToken?: string;
+  /** Giới hạn chất lượng tối đa (0 = không giới hạn), vd 720 để tiết kiệm dung lượng proxy. */
+  maxHeight?: number;
 }
 
 export interface FormatConfig {
@@ -40,9 +42,26 @@ export const DEFAULT_TEXTS: SiteTexts = {
   footer: "Chỉ tải nội dung bạn có quyền sử dụng.\nFile được xoá khỏi máy chủ sau 30 phút.",
 };
 
+export interface YoutubeSite {
+  /** Trang ngoài dùng để tải YouTube, vd https://app.ytsave.to/vi2/ */
+  url: string;
+  /** "link": mở trong tab mới. "embed": nhúng ngay trong trang (chỉ chạy nếu trang đó cho phép nhúng). */
+  mode: "link" | "embed";
+  /** Dòng giải thích hiện trên tab YouTube. */
+  text: string;
+}
+
+export const DEFAULT_YOUTUBE_SITE: YoutubeSite = {
+  url: "https://app.ytsave.to/vi2/",
+  mode: "link",
+  text: "Video YouTube được tải qua trang ytsave.to. Dán link vào ô bên dưới rồi bấm nút, link sẽ được chép sẵn để bạn dán ở trang mới.",
+};
+
 export interface AppConfig {
   /** Chữ hiển thị trên trang tải. */
   texts: SiteTexts;
+  /** Tab YouTube mở trang tải bên ngoài. */
+  youtubeSite: YoutubeSite;
   /** Địa chỉ backend (yt-dlp + ffmpeg), vd https://downloader.onrender.com */
   backendUrl: string;
   notice: string;
@@ -89,6 +108,7 @@ export interface AppConfig {
 
 export const DEFAULT_CONFIG: AppConfig = {
   texts: DEFAULT_TEXTS,
+  youtubeSite: DEFAULT_YOUTUBE_SITE,
   backendUrl: "",
   notice: "",
   maintenance: false,
@@ -119,7 +139,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   ytdlpUpdateToken: 0,
   mp3Bitrate: "320",
   platforms: {
-    youtube: { enabled: true, cookies: "", args: [], proxy: "", impersonate: "", playerClient: "", poToken: "" },
+    youtube: { enabled: true, cookies: "", args: [], proxy: "", impersonate: "", playerClient: "", poToken: "", maxHeight: 0 },
     tiktok: { enabled: true, cookies: "", args: [], proxy: "", impersonate: "" },
     facebook: { enabled: true, cookies: "", args: [], proxy: "", impersonate: "" },
   },
@@ -148,6 +168,7 @@ export function publicConfig(c: AppConfig) {
   return {
     backendUrl: c.backendUrl,
     texts: c.texts,
+    youtubeSite: c.youtubeSite,
     notice: c.notice,
     maintenance: c.maintenance,
     platforms: Object.fromEntries(Object.entries(c.platforms).map(([k, p]) => [k, { enabled: p.enabled }])),

@@ -89,7 +89,7 @@ a { color: inherit; }
 @keyframes float { to { transform: translate(6vmax, 4vmax) scale(1.12); } }
 @media (prefers-reduced-motion: reduce) { .bg i { animation: none; } }
 
-.wrap { max-width: 680px; margin: 0 auto; padding: 16px 16px 56px; }
+.wrap { max-width: 680px; margin: 0 auto; padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(56px, calc(env(safe-area-inset-bottom) + 32px)) max(16px, env(safe-area-inset-left)); }
 
 /* Thanh trên cùng */
 .topbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 0 14px; }
@@ -163,6 +163,12 @@ textarea { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 13
 .btn.secondary { background: var(--fill); color: var(--text); box-shadow: none; }
 .btn.ghost { background: transparent; color: #af52de; box-shadow: none; }
 .btn.green { background: var(--green); box-shadow: 0 8px 22px rgba(48, 209, 88, .35); }
+.btn.yt { background: linear-gradient(135deg,#ff3b30,#ff2d92); box-shadow: 0 8px 22px rgba(255, 45, 85, .35); }
+.btn.yt svg { color: #fff; }
+.card.embed { padding: 8px; }
+.card.embed iframe { width: 100%; height: 78vh; min-height: 520px; border: 0; border-radius: 18px; background: #fff; display: block; }
+.card.embed .hint { text-align: center; margin: 8px 0 4px; }
+.card.embed a { color: #af52de; font-weight: 600; }
 .btn.danger { background: var(--red); box-shadow: none; }
 .btn:disabled { opacity: .45; cursor: not-allowed; transform: none; }
 .btn svg { width: 20px; height: 20px; }
@@ -269,3 +275,32 @@ details.group { border-top: 1px solid var(--sep); margin: 0; padding: 2px 0; }
 details.group > summary { list-style: none; cursor: pointer; font-weight: 600; color: var(--text); font-size: .98rem; padding: 12px 28px 12px 2px; position: relative; }
 details.group[open] { padding-bottom: 14px; }
 @media (max-width: 380px) { .btn-row { grid-template-columns: 1fr; } }
+
+/* Logo ứng dụng */
+.appicon:has(.logo) { background: none; box-shadow: 0 14px 34px rgba(175, 82, 222, .42); }
+.appicon .logo { width: 76px; height: 76px; border-radius: 22px; display: block; }
+
+/* Gợi ý cài ứng dụng */
+.install {
+  display: flex; align-items: center; gap: 12px; position: relative;
+  margin: 0 0 16px; padding: 12px 40px 12px 12px; border-radius: 22px;
+  background: var(--glass-strong); border: 1px solid var(--glass-border);
+  backdrop-filter: blur(24px) saturate(180%); -webkit-backdrop-filter: blur(24px) saturate(180%);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .08);
+  animation: rise .35s cubic-bezier(.2, .8, .2, 1);
+}
+.install .logo { flex-shrink: 0; border-radius: 12px; }
+.install-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; font-size: .9rem; line-height: 1.35; }
+.install-text > b { font-size: .98rem; }
+.install-text span { color: var(--muted); }
+.install-text .inl { color: var(--text); font-weight: 600; }
+.install .btn.small { flex-shrink: 0; height: 36px; border-radius: 18px; padding: 0 16px; }
+.install-x { position: absolute; top: 6px; right: 8px; width: 28px; height: 28px; border: 0; border-radius: 50%; background: var(--fill); color: var(--muted); font-size: 18px; line-height: 1; cursor: pointer; }
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+
+/* Khi mở như ứng dụng (đã cài lên màn hình chính) */
+@media (display-mode: standalone) {
+  body { overscroll-behavior-y: none; -webkit-user-select: none; user-select: none; }
+  input, textarea, pre { -webkit-user-select: text; user-select: text; }
+  .hero { margin-top: 4px; }
+}

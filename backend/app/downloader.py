@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from urllib.parse import urlparse
 
 from . import bypass, invidious
-from .config import store
+from .config import report_usage, store
 
 MAX_PARALLEL_JOBS = int(os.getenv("MAX_PARALLEL_JOBS", "2"))
 JOB_TTL_SECONDS = int(os.getenv("JOB_TTL_SECONDS", str(30 * 60)))
@@ -57,6 +57,8 @@ def validate(url: str, platform: str) -> str:
     detected = detect_platform(url)
     if detected is None:
         raise UserError("Chỉ hỗ trợ link YouTube, TikTok và Facebook.")
+    if detected == "youtube":
+        raise UserError("Video YouTube hãy tải qua nút \"Mở trang tải YouTube\" ở tab YouTube trên trang chính.")
     if platform and detected != platform:
         raise UserError(f"Link này là của {detected.capitalize()}, không phải {platform.capitalize()}.")
     cfg = store.get()
@@ -239,8 +241,12 @@ def _get_info(url: str, platform: str) -> dict:
         "hasAudio": has_audio,
         "tooLong": bool(duration and duration > cfg.get("maxDurationSeconds", 10**9)),
         "viaFallback": bool(data.get("viaFallback") or data.get("viaInvidious")),
-        "options": _options(cfg, max_h, has_audio),
+        "options": _options(cfg, min(max_h, _cap(cfg, platform)) if _cap(cfg, platform) and max_h else max_h, has_audio),
     }
+
+
+def _cap(cfg: dict, platform: str) -> int:
+    return int(cfg["platforms"].get(platform, {}).get("maxHeight") or 0)
 
 
 def _qname(h: int) -> str:
@@ -374,7 +380,11 @@ def _download(job: Job) -> None:
             if ok:
                 bypass.remember(job.platform, job.url, s)
                 job.note = ""
-                return _finish(job, out_dir)
+                _finish(job, out_dir)
+                if s.route == "proxy":
+                    # Dung lượng qua proxy ~ tổng các luồng đã tải (hình + tiếng), xấp xỉ bằng kích thước file.
+                    report_usage(job.platform, "proxy", max(job.downloaded, job.filesize))
+                return
             if job.error or not bypass.retryable(last_err):
                 break
 
@@ -391,7 +401,7 @@ def _download(job: Job) -> None:
                 job.downloaded, job.speed, job.note = n, speed, ""
 
             try:
-                invidious.download(res[0], res[1], job.fmt, cfg, out_dir, inv_prog)
+                invidious.download(res[0], res[1], job.fmt, cfg, out_dir, inv_prog, _cap(cfg, "youtube"))
                 job.note = ""
                 return _finish(job, out_dir)
             except Exception as e:  # noqa: BLE001
@@ -449,8 +459,14 @@ def _run_ytdlp(job: Job, cfg: dict, out_dir: str, strategy: "bypass.Strategy", f
             f"aria2c:-x{conns} -s{conns} -k1M --file-allocation=none --console-log-level=warn --summary-interval=0 --max-tries=5 --retry-wait=2",
         ]
     cmd += ["-f", fcfg.get("format") or "bv*+ba/b"]
-    if fcfg.get("sort"):
-        cmd += ["-S", ",".join(fcfg["sort"])]
+    sort = list(fcfg.get("sort") or [])
+    cap = _cap(cfg, job.platform)
+    if cap and job.fmt != "mp3":
+        # Giới hạn chất lượng (vd để tiết kiệm dung lượng proxy): thay "res:N" bằng mức trần.
+        sort = [x for x in sort if not x.startswith("res")]
+        sort.insert(0, f"res:{cap}")
+    if sort:
+        cmd += ["-S", ",".join(sort)]
     max_dur = cfg.get("maxDurationSeconds")
     if max_dur:
         cmd += ["--match-filter", f"!is_live & duration <=? {int(max_dur)}"]

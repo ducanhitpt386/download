@@ -25,6 +25,10 @@ export async function PUT(req: NextRequest) {
   cfg.backendUrl = (cfg.backendUrl || "").trim().replace(/\/+$/, "");
   if (cfg.backendUrl && !/^https?:\/\//.test(cfg.backendUrl))
     return NextResponse.json({ error: "Địa chỉ backend phải bắt đầu bằng http(s)://" }, { status: 400 });
+  cfg.youtubeSite.url = (cfg.youtubeSite.url || "").trim();
+  if (cfg.youtubeSite.url && !/^https:\/\//.test(cfg.youtubeSite.url))
+    return NextResponse.json({ error: "Địa chỉ trang tải YouTube phải bắt đầu bằng https://" }, { status: 400 });
+  if (cfg.youtubeSite.mode !== "embed") cfg.youtubeSite.mode = "link";
   await saveConfig(cfg);
   return NextResponse.json({ ok: true, config: cfg });
 }

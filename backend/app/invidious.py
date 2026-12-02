@@ -127,9 +127,11 @@ def _abs(inst: str, u: str) -> str:
     return inst + u if u.startswith("/") else u
 
 
-def _pick(d: dict, inst: str, fmt: str) -> tuple[str | None, str | None, str]:
+def _pick(d: dict, inst: str, fmt: str, cap: int = 0) -> tuple[str | None, str | None, str]:
     """Chọn đường dẫn hình và tiếng phù hợp định dạng. Trả (video_url, audio_url, đuôi file video)."""
     limit = {"4k": 2160, "4k_noaudio": 2160, "2k": 1440}.get(fmt, 0)
+    if cap:
+        limit = min(limit, cap)
     vids, auds = [], []
     for f in d.get("adaptiveFormats") or []:
         t = f.get("type") or ""
@@ -162,8 +164,8 @@ def _get(url: str, path: str, on_bytes) -> None:
                 on_bytes(len(chunk))
 
 
-def download(inst: str, d: dict, fmt: str, cfg: dict, out_dir: str, on_progress) -> str:
-    v_url, a_url, ext = _pick(d, inst, fmt)
+def download(inst: str, d: dict, fmt: str, cfg: dict, out_dir: str, on_progress, cap: int = 0) -> str:
+    v_url, a_url, ext = _pick(d, inst, fmt, cap)
     title = re.sub(r'[\\/:*?"<>|]+', "_", d.get("title") or "video")[:80]
     base = os.path.join(out_dir, f"{title} [{d.get('videoId')}]")
     tmp = os.path.join(out_dir, ".tmp")

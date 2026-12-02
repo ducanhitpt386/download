@@ -5,6 +5,8 @@ import type { AppConfig, FormatKey, PlatformConfig, PlatformKey } from "@/lib/co
 import { Background, Icon, ThemeToggle } from "../ui";
 
 const PLATFORM_NAMES: Record<PlatformKey, string> = { youtube: "YouTube", tiktok: "TikTok", facebook: "Facebook" };
+/** Các nền tảng tải qua máy chủ tải. YouTube mở trang tải bên ngoài. */
+const DL: PlatformKey[] = ["tiktok", "facebook"];
 const FORMAT_NAMES: Record<FormatKey, string> = { "4k": "4K có tiếng", "4k_noaudio": "4K không tiếng", "2k": "2K có tiếng", mp3: "MP3" };
 const IMPERSONATE = [["", "Tắt"], ["chrome", "Chrome"], ["safari", "Safari"], ["edge", "Edge"], ["firefox", "Firefox"]];
 
@@ -43,13 +45,7 @@ function Checks({ items }: { items: Check[] }) {
   );
 }
 
-const PRESETS: Record<PlatformKey, { label: string; patch: Partial<PlatformConfig> }[]> = {
-  youtube: [
-    { label: "Bị chặn bot: client TV + Safari", patch: { playerClient: "tv,web_safari" } },
-    { label: "Lỗi 403 khi tải: client Android VR", patch: { playerClient: "android_vr,web_safari" } },
-    { label: "Về client mặc định", patch: { playerClient: "" } },
-    { label: "Giả lập Chrome", patch: { impersonate: "chrome" } },
-  ],
+const PRESETS: Partial<Record<PlatformKey, { label: string; patch: Partial<PlatformConfig> }[]>> = {
   tiktok: [
     { label: "Lỗi 403/không đọc được: giả lập Chrome", patch: { impersonate: "chrome" } },
     { label: "Giả lập Safari", patch: { impersonate: "safari" } },
@@ -167,6 +163,7 @@ export default function Admin() {
   };
 
   const set = (patch: Partial<AppConfig>) => setCfg((c) => (c ? { ...c, ...patch } : c));
+  const setYt = (patch: Partial<AppConfig["youtubeSite"]>) => setCfg((c) => (c ? { ...c, youtubeSite: { ...c.youtubeSite, ...patch } } : c));
   const setTexts = (patch: Partial<AppConfig["texts"]>) => setCfg((c) => (c ? { ...c, texts: { ...c.texts, ...patch } } : c));
   const setPlatform = (k: PlatformKey, patch: Partial<PlatformConfig>) =>
     setCfg((c) => (c ? { ...c, platforms: { ...c.platforms, [k]: { ...c.platforms[k], ...patch } } } : c));
@@ -263,7 +260,7 @@ export default function Admin() {
             </div>
           )}
           <div className="divider" />
-          <p className="hint" style={{ marginTop: 0 }}>Khi YouTube/TikTok/Facebook vừa thay đổi và tải bị lỗi, bấm nút này trước tiên.</p>
+          <p className="hint" style={{ marginTop: 0 }}>Khi TikTok/Facebook vừa thay đổi và tải bị lỗi, bấm nút này trước tiên.</p>
           <div className="btn-row">
             <button className="btn small" disabled={!!busy} onClick={async () => { await save(); await backend("update"); }}><Spin on={busy === "update"} /> Cập nhật yt-dlp</button>
             <button className="btn small secondary" disabled={!!busy} onClick={() => backend("reload")}><Spin on={busy === "reload"} /> Áp dụng ngay</button>
@@ -301,12 +298,15 @@ export default function Admin() {
 
           <p className="group-title">Nền tảng</p>
           <div className="checks">
-            {(Object.keys(PLATFORM_NAMES) as PlatformKey[]).map((k) => {
+            {(["tiktok", "facebook", "youtube"] as PlatformKey[]).map((k) => {
               const I = Icon[k];
               return (
                 <div className="check-item" key={k} style={{ alignItems: "center" }}>
                   <span className={"pf pf-" + k}><I /></span>
-                  <b style={{ flex: 1 }}>{PLATFORM_NAMES[k]}</b>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <b>{PLATFORM_NAMES[k]}</b>
+                    <small>{k === "youtube" ? "Mở trang tải bên ngoài" : "Tải qua máy chủ tải"}</small>
+                  </div>
                   <label className="switch" style={{ margin: 0 }}>
                     <input type="checkbox" checked={cfg.platforms[k].enabled} onChange={(e) => setPlatform(k, { enabled: e.target.checked })} aria-label={"Cho phép " + PLATFORM_NAMES[k]} />
                     <span />
@@ -316,11 +316,27 @@ export default function Admin() {
             })}
           </div>
 
+          <details className="group" open>
+            <summary>Trang tải YouTube</summary>
+            <label>Địa chỉ trang tải</label>
+            <input value={cfg.youtubeSite.url} placeholder="https://app.ytsave.to/vi2/" inputMode="url" onChange={(e) => setYt({ url: e.target.value })} />
+            <label>Cách mở</label>
+            <select value={cfg.youtubeSite.mode} onChange={(e) => setYt({ mode: e.target.value as "link" | "embed" })}>
+              <option value="link">Mở trong tab mới (ổn định nhất)</option>
+              <option value="embed">Nhúng ngay trong trang</option>
+            </select>
+            <label>Dòng giải thích trên tab YouTube</label>
+            <textarea style={{ minHeight: 64, fontFamily: "inherit", fontSize: 15 }} value={cfg.youtubeSite.text} placeholder="Để trống để ẩn" onChange={(e) => setYt({ text: e.target.value })} />
+            <div className="btn-row">
+              {cfg.youtubeSite.url && <a className="btn small secondary" href={cfg.youtubeSite.url} target="_blank" rel="noopener noreferrer">Mở thử trang</a>}
+              <button className="btn small secondary" onClick={() => set({ youtubeSite: defaults.youtubeSite })}>Về mặc định</button>
+            </div>
+            <p className="hint">Nếu chọn nhúng mà khung hiện trống, nghĩa là trang đó không cho nhúng. Hãy chọn lại "Mở trong tab mới". Khi trang này ngừng hoạt động, chỉ cần dán địa chỉ trang khác vào ô trên.</p>
+          </details>
+
           <p className="group-title">Tự động</p>
           <Switch label="Tải nhanh (nhiều luồng song song)" checked={cfg.fastDownload} onChange={(v) => set({ fastDownload: v })} />
           <Switch label="Tự vượt chặn khi bị chặn" checked={cfg.autoBypass} onChange={(v) => set({ autoBypass: v })} />
-          <Switch label="Dùng mạng Cloudflare WARP" checked={cfg.useWarp} onChange={(v) => set({ useWarp: v })} />
-          <Switch label="Dự phòng YouTube qua Invidious" checked={cfg.invidiousEnabled} onChange={(v) => set({ invidiousEnabled: v })} />
           <Switch label="Bảo trì (tạm dừng tải)" checked={cfg.maintenance} onChange={(v) => set({ maintenance: v })} />
         </section>
 
@@ -330,11 +346,11 @@ export default function Admin() {
 
           <details className="group">
             <summary>Sửa nhanh theo nền tảng</summary>
-            {(Object.keys(PLATFORM_NAMES) as PlatformKey[]).map((k) => (
+            {DL.map((k) => (
               <div key={k} style={{ marginTop: 10 }}>
                 <div style={{ fontWeight: 600, fontSize: ".9rem", marginBottom: 6 }}>{PLATFORM_NAMES[k]}</div>
                 <div className="actions" style={{ marginTop: 0 }}>
-                  {PRESETS[k].map((pr) => (
+                  {(PRESETS[k] || []).map((pr) => (
                     <button key={pr.label} className="preset" onClick={() => setPlatform(k, pr.patch)}>{pr.label}</button>
                   ))}
                 </div>
@@ -376,13 +392,7 @@ export default function Admin() {
             <Switch label="Khi có proxy, vẫn thử kết nối trực tiếp" checked={cfg.tryDirect} onChange={(v) => set({ tryDirect: v })} />
             <label>Số cách thử tối đa</label>
             <input type="number" min={1} max={30} value={cfg.maxAttempts} onChange={(e) => set({ maxAttempts: Number(e.target.value) })} />
-            <label>Kiểu client YouTube để thử (mỗi dòng một kiểu)</label>
-            <textarea value={cfg.youtubeClients.join("\n")} onChange={(e) => set({ youtubeClients: lines(e.target.value) })} />
-            <button className="btn ghost small" style={{ paddingLeft: 2 }} onClick={() => set({ youtubeClients: defaults.youtubeClients })}>Về mặc định</button>
-            <label>Máy chủ Invidious (mỗi dòng một địa chỉ)</label>
-            <textarea value={cfg.invidiousInstances.join("\n")} placeholder={"https://inv.nadeko.net\nhttps://invidious.nerdvpn.de"} onChange={(e) => set({ invidiousInstances: lines(e.target.value) })} />
-            <Switch label="Tự tìm thêm máy chủ Invidious đang hoạt động" checked={cfg.invidiousAuto} onChange={(v) => set({ invidiousAuto: v })} />
-            <p className="hint">Khi YouTube chặn máy chủ tải, hệ thống nhờ máy chủ Invidious (IP khác) lấy video, rồi ghép 4K/MP3 như thường. Danh sách tự cập nhật từ api.invidious.io.</p>
+            <Switch label="Dùng mạng Cloudflare WARP khi bị chặn" checked={cfg.useWarp} onChange={(v) => set({ useWarp: v })} />
             <label>Máy chủ dự phòng cobalt</label>
             <input value={cfg.cobaltUrl} placeholder="https://cobalt.ten-ban.com (để trống nếu không dùng)" inputMode="url" onChange={(e) => set({ cobaltUrl: e.target.value })} />
             <input style={{ marginTop: 8 }} value={cfg.cobaltKey} placeholder="API key cobalt (nếu có)" onChange={(e) => set({ cobaltKey: e.target.value })} />
@@ -431,7 +441,7 @@ export default function Admin() {
                 <li>Bấm tiện ích, chọn <b>Copy</b>, dán vào ô tương ứng bên dưới.</li>
               </ol>
             </div>
-            {(Object.keys(PLATFORM_NAMES) as PlatformKey[]).map((k) => (
+            {DL.map((k) => (
               <div key={k}>
                 <label>Cookies {PLATFORM_NAMES[k]}</label>
                 <textarea style={{ minHeight: 64 }} value={cfg.platforms[k].cookies} placeholder="Dán nội dung cookies.txt" onChange={(e) => setPlatform(k, { cookies: e.target.value })} />
@@ -439,23 +449,11 @@ export default function Admin() {
             ))}
           </details>
 
-          {(Object.keys(PLATFORM_NAMES) as PlatformKey[]).map((k) => {
+          {DL.map((k) => {
             const p = cfg.platforms[k];
             return (
               <details className="group" key={k}>
                 <summary>Riêng cho {PLATFORM_NAMES[k]}</summary>
-                {k === "youtube" && (
-                  <div className="grid2">
-                    <div>
-                      <label>Player client cố định</label>
-                      <input value={p.playerClient || ""} placeholder="Để trống: tự chọn" onChange={(e) => setPlatform(k, { playerClient: e.target.value })} />
-                    </div>
-                    <div>
-                      <label>PO Token thủ công</label>
-                      <input value={p.poToken || ""} placeholder="Để trống: tự tạo" onChange={(e) => setPlatform(k, { poToken: e.target.value })} />
-                    </div>
-                  </div>
-                )}
                 <div className="grid2">
                   <div>
                     <label>Proxy riêng</label>

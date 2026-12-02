@@ -29,6 +29,6 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY app ./app
 COPY start.sh .
 
-ENV PORT=8000 ENABLE_WARP=1 ENABLE_POT=1
+ENV PORT=8000 ENABLE_WARP=1 ENABLE_POT=0
 EXPOSE 8000
 CMD ["sh", "/srv/start.sh"]
