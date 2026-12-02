@@ -116,13 +116,36 @@ export default function Admin() {
     if (action === "connection") setChecks(null);
     if (action === "diagnose") { setChecks(null); setTest(null); }
     if (action === "reload" || action === "update") setBackendMsg(null);
+    const call = async (body: object) => {
+      const r = await fetch("/api/admin/backend", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      return { r, d: await r.json().catch(() => ({})) };
+    };
     try {
-      const r = await fetch("/api/admin/backend", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action, url: testUrl }) });
-      const d = await r.json().catch(() => ({}));
-      if (action === "connection" || action === "diagnose") {
+      if (action === "diagnose") {
+        // Chẩn đoán chạy nền trên máy chủ tải; hỏi kết quả mỗi 3 giây (tối đa 4 phút).
+        const { r, d } = await call({ action, url: testUrl });
+        if (!r.ok || !d.id) {
+          setChecks([{ name: "Máy chủ tải", ok: false, detail: d.error || `Lỗi ${r.status}`, fix: "Bấm Kiểm tra kết nối. Nếu máy chủ đang ngủ, đợi 1 phút rồi thử lại." }]);
+          return;
+        }
+        const until = Date.now() + 240_000;
+        while (Date.now() < until) {
+          await new Promise((res) => setTimeout(res, 3000));
+          const { d: res } = await call({ action: "diagnose-result", id: d.id });
+          if (res.done) {
+            if (res.checks) setChecks(res.checks);
+            if (res.test) setTest(res.test);
+            if (res.error) setChecks((c) => [...(c || []), { name: "Chẩn đoán", ok: false, detail: res.error }]);
+            return;
+          }
+        }
+        setChecks([{ name: "Chẩn đoán", ok: false, detail: "Quá 4 phút chưa xong.", fix: "Máy chủ có thể quá tải, thử lại sau." }]);
+        return;
+      }
+      const { r, d } = await call({ action, url: testUrl });
+      if (action === "connection") {
         if (d.checks) setChecks(d.checks);
-        else setChecks([{ name: "Máy chủ tải", ok: false, detail: d.error || `Lỗi ${r.status}`, fix: "Bấm Kiểm tra kết nối để xem chi tiết." }]);
-        if (d.test) setTest(d.test);
+        else setChecks([{ name: "Máy chủ tải", ok: false, detail: d.error || `Lỗi ${r.status}` }]);
       } else if (action === "reload") {
         setBackendMsg({ ok: r.ok && d.ok, text: r.ok && d.ok ? "Máy chủ tải đã nhận cấu hình mới." : d.error || "Không áp dụng được." });
       } else {
@@ -215,7 +238,7 @@ export default function Admin() {
             <button className="btn small secondary" disabled={!!busy} onClick={() => backend("connection")}><Spin on={busy === "connection"} /> Kiểm tra kết nối</button>
             <button className="btn small" disabled={!!busy} onClick={() => backend("diagnose")}><Spin on={busy === "diagnose"} /> Chẩn đoán lỗi</button>
           </div>
-          {busy === "diagnose" && <p className="hint">Đang chẩn đoán, có thể mất tới 1 phút...</p>}
+          {busy === "diagnose" && <p className="hint">Đang chẩn đoán, có thể mất 1–2 phút...</p>}
           {checks && <Checks items={checks} />}
           {test && (
             <div className={"alert " + (test.ok ? "ok" : "error")}>

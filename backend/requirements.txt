@@ -1,5 +1,5 @@
 fastapi==0.115.12
 uvicorn[standard]==0.34.2
-httpx==0.28.1
+httpx[socks]==0.28.1
 yt-dlp[default,curl-cffi]
 bgutil-ytdlp-pot-provider==2.0.2

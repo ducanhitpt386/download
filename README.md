@@ -99,6 +99,20 @@ Lưu ý: không cách nào bảo đảm 100%, vì YouTube liên tục thay đổ
 chạy máy chủ tải trên VPS hoặc máy ở nhà (IP dân dụng ít bị chặn hơn), hoặc đặt proxy dân dụng trong admin.
 Gói miễn phí Render (512MB RAM) chạy được nhưng hơi chật khi tải 4K; gói Starter ổn định hơn.
 
+## YouTube vẫn chặn trên Render: chạy máy chủ tải ở nhà (miễn phí, ổn định nhất)
+
+IP của Render (và cả Cloudflare WARP) nằm trong danh sách máy chủ thuê nên YouTube hay chặn.
+IP mạng gia đình (Viettel, VNPT, FPT...) gần như không bị chặn. Cách chạy trên máy tính ở nhà:
+
+1. Cài **Docker Desktop**.
+2. Giải nén code, mở thư mục `backend`, copy `.env.example` thành `.env`, điền 3 dòng (giống trên Render).
+3. Mở Terminal tại thư mục `backend`, chạy: `docker compose -f docker-compose.home.yml up -d --build`
+4. Chạy: `docker compose -f docker-compose.home.yml logs cloudflared` và tìm địa chỉ dạng `https://xxxx.trycloudflare.com`.
+5. Dán địa chỉ đó vào admin > Cài đặt > Địa chỉ máy chủ tải, Lưu. Đồng thời thêm địa chỉ web vào `ALLOWED_ORIGINS` nếu cần.
+
+Máy tính cần bật thì người dùng mới tải được. Địa chỉ trycloudflare đổi mỗi khi khởi động lại (dán lại vào admin);
+muốn địa chỉ cố định thì tạo Cloudflare Tunnel có tên miền riêng.
+
 ## Khi không tải được nữa
 
 Vào admin, mục **Kiểm tra**: dán link đang lỗi vào ô "Link để thử", bấm **Chẩn đoán lỗi**.

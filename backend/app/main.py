@@ -127,11 +127,36 @@ class DiagReq(BaseModel):
     url: str = ""
 
 
+_diag: dict[str, dict] = {}
+
+
 @app.post("/api/admin/diagnose")
 def diagnose(req: DiagReq, x_backend_secret: str | None = Header(default=None)):
-    """Kiểm tra toàn bộ hệ thống, và chạy thử một link nếu có."""
+    """Bắt đầu chẩn đoán chạy nền (có thể mất 1–2 phút), trả về mã để hỏi kết quả."""
+    import threading
+    import uuid
+
     _check_secret(x_backend_secret)
-    out = {"checks": diagnostics.system_checks()}
-    if req.url.strip():
-        out["test"] = diagnostics.test_url(req.url.strip())
-    return out
+    did = uuid.uuid4().hex
+    _diag[did] = {"done": False}
+
+    def work():
+        out: dict = {"done": True}
+        try:
+            out["checks"] = diagnostics.system_checks()
+            if req.url.strip():
+                out["test"] = diagnostics.test_url(req.url.strip())
+        except Exception as e:  # noqa: BLE001
+            out["error"] = str(e)[:300]
+        _diag[did] = out
+        while len(_diag) > 20:
+            _diag.pop(next(iter(_diag)))
+
+    threading.Thread(target=work, daemon=True).start()
+    return {"id": did}
+
+
+@app.get("/api/admin/diagnose/{did}")
+def diagnose_result(did: str, x_backend_secret: str | None = Header(default=None)):
+    _check_secret(x_backend_secret)
+    return _diag.get(did) or {"done": True, "error": "Không tìm thấy kết quả, hãy chẩn đoán lại."}

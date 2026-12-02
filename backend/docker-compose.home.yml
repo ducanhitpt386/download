@@ -1,0 +1,18 @@
+# Chạy máy chủ tải trên máy tính ở nhà (IP nhà mạng, YouTube hầu như không chặn).
+# Cần: Docker Desktop. Chạy:  docker compose -f docker-compose.home.yml up -d --build
+# Xem địa chỉ công khai:      docker compose -f docker-compose.home.yml logs cloudflared | grep trycloudflare
+# Dán địa chỉ https://....trycloudflare.com vào admin > Cài đặt > Địa chỉ máy chủ tải.
+services:
+  backend:
+    build: .
+    restart: unless-stopped
+    environment:
+      CONFIG_URL: ${CONFIG_URL}          # https://<ten-web>.vercel.app/api/internal/config
+      BACKEND_SECRET: ${BACKEND_SECRET}  # giống hệt trên Vercel
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS} # https://<ten-web>.vercel.app
+      ENABLE_WARP: "0"                   # ở nhà không cần WARP
+  cloudflared:
+    image: cloudflare/cloudflared:2025.11.1
+    restart: unless-stopped
+    command: tunnel --no-autoupdate --url http://backend:8000
+    depends_on: [backend]

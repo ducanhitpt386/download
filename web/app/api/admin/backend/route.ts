@@ -23,7 +23,7 @@ async function callBackend(backendUrl: string, method: string, path: string, bod
 /** Admin thao tác với backend: kiểm tra kết nối, chẩn đoán, tải lại cấu hình, cập nhật yt-dlp. */
 export async function POST(req: NextRequest) {
   if (!(await isAuthed())) return NextResponse.json({ error: "Chưa đăng nhập" }, { status: 401 });
-  const { action, url } = await req.json().catch(() => ({ action: "" }));
+  const { action, url, id } = await req.json().catch(() => ({ action: "" }));
   const { backendUrl } = await getConfig();
 
   if (action === "connection") {
@@ -53,6 +53,15 @@ export async function POST(req: NextRequest) {
   }
 
   if (!backendUrl) return NextResponse.json({ error: "Chưa nhập Địa chỉ máy chủ tải." }, { status: 400 });
+  if (action === "diagnose-result") {
+    try {
+      const r = await callBackend(backendUrl, "GET", `/api/admin/diagnose/${encodeURIComponent(String(id || ""))}`, undefined, 20_000);
+      return NextResponse.json(r.data, { status: r.ok ? 200 : 502 });
+    } catch (e: any) {
+      // Máy chủ bận chẩn đoán, trả "chưa xong" để trình duyệt hỏi lại.
+      return NextResponse.json({ done: false });
+    }
+  }
   const paths: Record<string, [string, string]> = {
     health: ["GET", "/api/health"],
     reload: ["POST", "/api/admin/reload-config"],

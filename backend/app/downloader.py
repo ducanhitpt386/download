@@ -232,10 +232,33 @@ def _get_info(url: str, platform: str) -> dict:
         "hasAudio": has_audio,
         "tooLong": bool(duration and duration > cfg.get("maxDurationSeconds", 10**9)),
         "viaFallback": bool(data.get("viaFallback")),
-        "options": [
-            {"key": k, "label": cfg["formats"][k].get("label", k)} for k in FORMAT_KEYS if k in cfg["formats"]
-        ],
+        "options": _options(cfg, max_h, has_audio),
     }
+
+
+def _qname(h: int) -> str:
+    return {4320: "8K", 2160: "4K", 1440: "2K"}.get(h, f"{h}p")
+
+
+def _options(cfg: dict, max_h: int, has_audio: bool) -> list[dict]:
+    """Chỉ đưa ra các lựa chọn video thật sự có, ghi đúng chất lượng (vd video chỉ có 1080p thì ghi 1080p)."""
+    fm = cfg["formats"]
+    if not max_h:  # không biết chất lượng (vd tải qua máy chủ dự phòng): giữ tên mặc định
+        return [{"key": k, "label": fm[k].get("label", k), "desc": ""} for k in FORMAT_KEYS if k in fm]
+    top = _qname(max_h)
+    out = []
+    if max_h >= 2160:
+        out.append({"key": "4k", "label": fm["4k"].get("label", "MP4 4K có tiếng"), "desc": f"Cao nhất ({max_h}p) + tiếng"})
+        out.append({"key": "4k_noaudio", "label": fm["4k_noaudio"].get("label", "MP4 4K không tiếng"), "desc": f"Chỉ hình, {max_h}p"})
+        out.append({"key": "2k", "label": fm["2k"].get("label", "MP4 2K có tiếng"), "desc": "1440p + tiếng, nhẹ hơn"})
+    else:
+        out.append({"key": "4k", "label": f"MP4 {top} có tiếng", "desc": "Chất lượng cao nhất của video này"})
+        out.append({"key": "4k_noaudio", "label": f"MP4 {top} không tiếng", "desc": "Chỉ hình, cao nhất"})
+        if max_h > 1440:
+            out.append({"key": "2k", "label": fm["2k"].get("label", "MP4 2K có tiếng"), "desc": "1440p + tiếng"})
+    if has_audio:
+        out.append({"key": "mp3", "label": fm["mp3"].get("label", "MP3"), "desc": f"Chỉ âm thanh, {cfg.get('mp3Bitrate', '320')}kbps"})
+    return out
 
 
 @dataclass

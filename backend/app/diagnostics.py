@@ -93,16 +93,22 @@ def system_checks() -> list[dict]:
     except Exception as e:  # noqa: BLE001
         checks.append(_check("IP ra ngoài của máy chủ", False, str(e)[:200], "Kiểm tra Proxy trong cấu hình."))
 
-    for name, url in SITES.items():
+    from concurrent.futures import ThreadPoolExecutor
+
+    def site(item):
+        name, url = item
         t = time.time()
         try:
             r = httpx.get(url, timeout=10, follow_redirects=True, proxy=proxy, headers={"user-agent": "Mozilla/5.0"})
             ms = int((time.time() - t) * 1000)
             ok = r.status_code < 400
-            checks.append(_check(f"Kết nối {name}", ok, f"HTTP {r.status_code}, {ms} ms",
-                                 "" if ok else "Nền tảng chặn IP máy chủ, nên đặt Proxy hoặc dán cookies."))
+            return _check(f"Kết nối {name}", ok, f"HTTP {r.status_code}, {ms} ms",
+                          "" if ok else "Nền tảng chặn IP máy chủ, nên đặt Proxy.")
         except Exception as e:  # noqa: BLE001
-            checks.append(_check(f"Kết nối {name}", False, str(e)[:200], "Lỗi mạng từ máy chủ, thử bật Chỉ dùng IPv4 hoặc đặt Proxy."))
+            return _check(f"Kết nối {name}", False, str(e)[:200], "Lỗi mạng từ máy chủ, thử bật Chỉ dùng IPv4 hoặc đặt Proxy.")
+
+    with ThreadPoolExecutor(3) as ex:
+        checks += list(ex.map(site, SITES.items()))
     return checks
 
 
@@ -111,7 +117,7 @@ def test_url(url: str) -> dict:
     if not platform:
         return {"ok": False, "reason": "Link không phải YouTube/TikTok/Facebook.", "fix": "", "log": "", "attempts": []}
     t = time.time()
-    data, err, attempts = downloader._try_info(url, platform, time.time() + 90)
+    data, err, attempts = downloader._try_info(url, platform, time.time() + 120)
     secs = round(time.time() - t, 1)
     if data:
         heights = [f.get("height") or 0 for f in data.get("formats") or [] if (f.get("vcodec") or "none") != "none"]

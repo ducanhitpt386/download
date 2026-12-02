@@ -45,7 +45,7 @@ interface Info {
   hasAudio: boolean;
   tooLong: boolean;
   viaFallback?: boolean;
-  options: { key: FormatKey; label: string }[];
+  options: { key: FormatKey; label: string; desc?: string }[];
 }
 
 interface Job {
@@ -365,7 +365,7 @@ export default function Home() {
             </div>
             {info.tooLong && <Err text="Video quá dài so với giới hạn của hệ thống." />}
             {info.maxHeight > 0 && info.maxHeight < 2160 && (
-              <p className="hint">Video gốc chỉ có tới {info.maxHeight}p nên file 4K/2K sẽ ở mức cao nhất mà video có.</p>
+              <p className="hint">Video này cao nhất {info.maxHeight}p, nên chỉ hiện những lựa chọn tải được.</p>
             )}
             <div className="list">
               {info.options.map((o) => {
@@ -373,7 +373,7 @@ export default function Home() {
                 return (
                   <button key={o.key} className="row-item" disabled={busy || info.tooLong || (o.key === "mp3" && !info.hasAudio)} onClick={() => start(o.key)}>
                     <span className="ico" style={{ background: st.color }}><st.icon /></span>
-                    <span><b>{cfg?.formats?.[o.key]?.label || o.label}</b><span>{FORMAT_DESC[o.key]}</span></span>
+                    <span><b>{o.label}</b><span>{o.desc || FORMAT_DESC[o.key]}</span></span>
                     {jobFmt === o.key && busy ? <span className="spin" style={{ marginLeft: "auto", borderColor: "var(--fill2)", borderTopColor: "#af52de" }} /> : <Icon.chev />}
                   </button>
                 );
